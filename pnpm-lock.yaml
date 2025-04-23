@@ -8,6 +8,9 @@ dependencies:
   '@babel/runtime':
     specifier: ^7.7.7
     version: 7.27.0
+  '@nutui/nutui-taro':
+    specifier: ^4.3.13
+    version: 4.3.13(vue@3.5.13)
   '@taro-hooks/plugin-vue':
     specifier: '2'
     version: 2.2.0(@tarojs/helper@4.0.10)(@tarojs/runtime@4.0.10)(@tarojs/service@4.0.10)(@tarojs/shared@4.0.10)(@tarojs/taro@4.0.10)(vue@3.5.13)
@@ -1851,6 +1854,24 @@ packages:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.19.1
     dev: true
+
+  /@nutui/icons-vue-taro@0.0.9:
+    resolution: {integrity: sha512-10VYAtFC+o1X0anGs+y2PgF1NWMeLFz2JVMRw4BWLg6wbtVbYy9wukLxyGhZC6Yf6t39DcwaGVda8paV7K6/Ew==}
+    dev: false
+
+  /@nutui/nutui-taro@4.3.13(vue@3.5.13):
+    resolution: {integrity: sha512-+n8vVZAu92MUX6VEf6gO73Iz3JThjksdb6aSarvciCSydlWWdlQqZwYIGMTG4zOwDfCoQ3HfLa36zVaIJLSn3g==}
+    peerDependencies:
+      unplugin-vue-components: '>=0.25.1'
+      vue: ^3.0.0
+    peerDependenciesMeta:
+      unplugin-vue-components:
+        optional: true
+    dependencies:
+      '@nutui/icons-vue-taro': 0.0.9
+      sass: 1.86.3
+      vue: 3.5.13(typescript@5.8.3)
+    dev: false
 
   /@parcel/watcher-android-arm64@2.5.1:
     resolution: {integrity: sha512-KF8+j9nNbUN8vzOFDpRMsaKBHZ/mcjEjMToVMJOhTozkDonQFFrRcfdLWn6yWKCmJKmdVxSgHiYvTCef4/qcBA==}
