@@ -54,7 +54,7 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 
 ## 进度与历史
 
-进度入口：[issue #1](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/1)、[迁移计划](docs/native-wechat-plan.md)、[待验收清单](docs/acceptance.md)、[运行证据](docs/evidence/README.md)。根工程切换与旧工程清理已执行；手动控件、窄屏、实际代码包和 iPhone/Android 验收继续按证据记录。
+模拟器控件、窄屏和本地代码依赖分析已验收。iPhone、Android 和最终上传包待验。进度见 [issue #1](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/1)、[验收清单](docs/acceptance.md) 和 [运行证据](docs/evidence/README.md)。
 
 原有未跟踪根 README 已完整保存在 [旧运行说明](docs/archive/taro-README-2026-12-04.md)，不作为当前运行方式。旧 Taro 基线 `087de15`、NSGo 原型 `bedd204`、原生子工程 `7c8607d` 可从 Git 历史追溯；当前工作树不保留旧工程或构建依赖。
 

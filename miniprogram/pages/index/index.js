@@ -8,6 +8,7 @@ Page({
     distanceOptions,
     distanceIndex: 3,
     customDistance: '',
+    customDistanceInitialValue: '',
     timeRanges: [range(24), range(60), range(60)],
     targetValue: [4, 13, 10],
     targetPickerValue: [4, 13, 10],
@@ -28,7 +29,10 @@ Page({
     const distanceIndex = Number(event.detail.value);
     if (!Number.isInteger(distanceIndex) || distanceIndex < 0 || distanceIndex > 4) return;
     const patch = { distanceIndex, notice: '' };
-    if (distanceIndex !== 4) {
+    if (distanceIndex === 4 && this.data.distanceIndex !== 4) {
+      // Restore the last edit when the field mounts, without writing back on each keypress.
+      patch.customDistanceInitialValue = this.data.customDistance;
+    } else if (distanceIndex !== 4) {
       const target = targetForDistance(distances[distanceIndex], this._lastValidPace, this.data.targetValue);
       patch.targetValue = target.value;
       patch.targetPickerValue = target.value.slice();
@@ -38,10 +42,6 @@ Page({
   },
   onCustomInput(event) {
     this.updateCalculation({ customDistance: event.detail.value, notice: '' });
-  },
-  onPickerOpen(event) {
-    const kind = event.currentTarget.dataset.kind;
-    this.setData({ [`${kind}PickerValue`]: this.data[`${kind}Value`].slice() });
   },
   onTimeColumnChange(event) {
     const kind = event.currentTarget.dataset.kind;
@@ -54,7 +54,10 @@ Page({
     const value = event.detail.value.map(Number);
     this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice(), notice: '' });
   },
-  onTimeCancel(event) { this.onPickerOpen(event); },
+  onTimeCancel(event) {
+    const kind = event.currentTarget.dataset.kind;
+    this.setData({ [`${kind}PickerValue`]: this.data[`${kind}Value`].slice() });
+  },
   dismissKeyboard() { wx.hideKeyboard(); },
   updateCalculation(patch = {}) {
     const state = Object.assign({}, this.data, patch);

@@ -5,18 +5,18 @@
     <picker id="distance-picker" mode="selector" range="{{distanceOptions}}" value="{{distanceIndex}}" bindchange="onDistanceChange">
       <view class="picker-value">{{distanceOptions[distanceIndex]}}<text class="arrow">选择</text></view>
     </picker>
-    <input wx:if="{{distanceIndex === 4}}" id="custom-distance" class="input" type="digit" value="{{customDistance}}" maxlength="9" placeholder="输入自定义距离（公里）" confirm-type="done" bindinput="onCustomInput" bindconfirm="dismissKeyboard" />
+    <input wx:if="{{distanceIndex === 4}}" id="custom-distance" class="input" type="digit" value="{{customDistanceInitialValue}}" maxlength="9" placeholder="输入自定义距离（公里）" confirm-type="done" bindinput="onCustomInput" bindconfirm="dismissKeyboard" />
     <view wx:if="{{distanceIndex === 4}}" class="field-hint">0.0001～1000 公里，最多 4 位小数</view>
   </view>
   <view class="field">
     <text class="label">目标时间（时 / 分 / 秒）</text>
-    <picker id="target-picker" mode="multiSelector" range="{{timeRanges}}" value="{{targetPickerValue}}" data-kind="target" bindtap="onPickerOpen" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+    <picker id="target-picker" mode="multiSelector" range="{{timeRanges}}" value="{{targetPickerValue}}" data-kind="target" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
       <view class="picker-value">{{targetText}}<text class="arrow">选择</text></view>
     </picker>
   </view>
   <view class="field">
     <text class="label">开始时间（时 / 分 / 秒）</text>
-    <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindtap="onPickerOpen" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+    <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
       <view class="picker-value">{{startText}}<text class="arrow">选择</text></view>
     </picker>
   </view>
