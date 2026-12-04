@@ -8,8 +8,14 @@
 .arrow { color: #666; font-size: 26rpx; margin-left: 16rpx; }
 .keyboard-button { margin: 0 0 20rpx; }
 .hint { color: #666; font-size: 26rpx; margin-bottom: 20rpx; overflow-wrap: break-word; }
+.field-hint { color: #666; font-size: 25rpx; margin-top: 10rpx; }
+.error { color: #a12622; border: 1rpx solid #d7b1af; padding: 20rpx; border-radius: 8rpx; }
+.result { margin: 32rpx 0; padding: 24rpx; background: #f6f6f6; border-radius: 8rpx; }
+.pace { font-size: 44rpx; font-weight: 600; }
 .list-header, .list-row { display: flex; padding: 20rpx 0; border-bottom: 1rpx solid #ddd; font-size: 28rpx; }
 .list-header { font-weight: 600; }
 .list-header text, .list-row text { width: 33.333%; min-width: 0; }
 .list-header text:nth-child(2), .list-row text:nth-child(2) { text-align: center; }
 .list-header text:last-child, .list-row text:last-child { text-align: right; }
+.list-row { font-variant-numeric: tabular-nums; }
+.finish { white-space: pre-line; }

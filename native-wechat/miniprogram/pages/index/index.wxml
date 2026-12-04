@@ -6,6 +6,7 @@
       <view class="picker-value">{{distanceOptions[distanceIndex]}}<text class="arrow">选择</text></view>
     </picker>
     <input wx:if="{{distanceIndex === 4}}" id="custom-distance" class="input" type="digit" value="{{customDistance}}" maxlength="9" placeholder="输入自定义距离（公里）" confirm-type="done" bindinput="onCustomInput" bindconfirm="dismissKeyboard" />
+    <view wx:if="{{distanceIndex === 4}}" class="field-hint">0.0001～1000 公里，最多 4 位小数</view>
   </view>
   <view class="field">
     <text class="label">目标时间（时 / 分 / 秒）</text>
@@ -20,8 +21,13 @@
     </picker>
   </view>
   <button wx:if="{{distanceIndex === 4}}" class="keyboard-button" size="mini" bindtap="dismissKeyboard">收起键盘</button>
-  <view id="input-echo" class="hint">当前输入：{{echo}}</view>
-  <view class="hint">官方控件验证页；下方是固定滚动样例，尚未接入计算。</view>
-  <view class="list-header"><text>公里数</text><text>累计用时</text><text>完成时间</text></view>
-  <view wx:for="{{sampleRows}}" wx:key="*this" class="list-row"><text>{{item}}</text><text>固定样例</text><text>固定样例</text></view>
+  <view wx:if="{{notice}}" id="notice" class="hint">{{notice}}</view>
+  <view wx:if="{{error}}" id="error" class="error" aria-role="alert">{{error}}</view>
+  <block wx:else>
+    <view class="result"><text class="label">建议配速</text><view><text id="pace" class="pace">{{paceText}}</text><text> / 公里</text></view></view>
+    <view class="label">每公里累计用时</view>
+    <view class="hint">均匀配速估算，用时四舍五入到秒。</view>
+    <view class="list-header"><text>公里数</text><text>累计用时</text><text>完成时间</text></view>
+    <view wx:for="{{rows}}" wx:key="km" class="list-row"><text class="km">{{item.km}}</text><text class="elapsed">{{item.time}}</text><text class="finish">{{item.finishTime}}</text></view>
+  </block>
 </view>

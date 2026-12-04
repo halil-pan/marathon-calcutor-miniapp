@@ -1,6 +1,7 @@
+const { calculate, targetForDistance, formatDuration, secondsFromTime } = require('../../utils/pace');
 const distanceOptions = ['5 公里', '10 公里', '半马（21.0975 公里）', '全马（42.195 公里）', '自定义'];
+const distances = [5, 10, 21.0975, 42.195];
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
-const clock = value => value.map(n => String(n).padStart(2, '0')).join(':');
 
 Page({
   data: {
@@ -14,17 +15,29 @@ Page({
     startPickerValue: [8, 0, 0],
     targetText: '04:13:10',
     startText: '08:00:00',
-    echo: '',
-    sampleRows: Array.from({ length: 43 }, (_, i) => i === 42 ? '42.195' : String(i + 1))
+    error: '',
+    notice: '',
+    paceText: '',
+    rows: []
   },
-  onLoad() { this.updateEcho(); },
+  onLoad() {
+    this._lastValidPace = 360;
+    this.updateCalculation();
+  },
   onDistanceChange(event) {
-    this.setData({ distanceIndex: Number(event.detail.value) });
-    this.updateEcho();
+    const distanceIndex = Number(event.detail.value);
+    if (!Number.isInteger(distanceIndex) || distanceIndex < 0 || distanceIndex > 4) return;
+    const patch = { distanceIndex, notice: '' };
+    if (distanceIndex !== 4) {
+      const target = targetForDistance(distances[distanceIndex], this._lastValidPace, this.data.targetValue);
+      patch.targetValue = target.value;
+      patch.targetPickerValue = target.value.slice();
+      patch.notice = target.notice;
+    }
+    this.updateCalculation(patch);
   },
   onCustomInput(event) {
-    this.setData({ customDistance: event.detail.value });
-    this.updateEcho();
+    this.updateCalculation({ customDistance: event.detail.value, notice: '' });
   },
   onPickerOpen(event) {
     const kind = event.currentTarget.dataset.kind;
@@ -39,13 +52,24 @@ Page({
   onTimeChange(event) {
     const kind = event.currentTarget.dataset.kind;
     const value = event.detail.value.map(Number);
-    this.setData({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice(), [`${kind}Text`]: clock(value) });
-    this.updateEcho();
+    this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice(), notice: '' });
   },
   onTimeCancel(event) { this.onPickerOpen(event); },
   dismissKeyboard() { wx.hideKeyboard(); },
-  updateEcho() {
-    const distance = this.data.distanceIndex === 4 ? `自定义 ${this.data.customDistance} 公里` : distanceOptions[this.data.distanceIndex];
-    this.setData({ echo: `${distance}；目标 ${this.data.targetText}；开始 ${this.data.startText}` });
+  updateCalculation(patch = {}) {
+    const state = Object.assign({}, this.data, patch);
+    const result = calculate({
+      distance: state.distanceIndex === 4 ? state.customDistance : distances[state.distanceIndex],
+      targetValue: state.targetValue,
+      startValue: state.startValue
+    });
+    if (result.ok) this._lastValidPace = result.paceSeconds;
+    this.setData(Object.assign({}, patch, {
+      targetText: formatDuration(secondsFromTime(state.targetValue)),
+      startText: formatDuration(secondsFromTime(state.startValue)),
+      error: result.error,
+      paceText: result.paceText,
+      rows: result.rows
+    }));
   }
 });

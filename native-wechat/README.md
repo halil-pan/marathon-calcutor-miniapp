@@ -23,7 +23,7 @@ python3 native-wechat/scripts/check-package.py
 
 ## 当前证据
 
-见 `evidence/2026-12-04/`。第 1 步工程与 SDK 检查已实现，手动输入、实际 picker 弹起确认/取消/重开、键盘仍待复核；iPhone / Android 未验收。缺少实际证据的验收项不勾选。
+计算模块已通过 9 项测试，页面已接入真实计算并通过模拟器 SDK 检查，见 `evidence/2026-12-04/`。第 1 / 3 步的手动输入、实际 picker 弹起确认/取消/重开、键盘和窄屏仍待复核；iPhone / Android 未验收。缺少实际证据的验收项不勾选。接续入口见 [手动验收清单](ACCEPTANCE.md)。
 
 ## 计算测试与规则
 
