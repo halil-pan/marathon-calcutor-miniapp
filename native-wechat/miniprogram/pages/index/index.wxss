@@ -1,0 +1,15 @@
+.wrapper { padding: 32rpx; padding-bottom: calc(40rpx + env(safe-area-inset-bottom)); }
+.title { font-size: 38rpx; font-weight: 600; margin-bottom: 40rpx; }
+.field { margin-bottom: 28rpx; }
+.label { display: block; margin-bottom: 12rpx; }
+.picker-value, .input { border: 1rpx solid #ccc; border-radius: 8rpx; background: #fafafa; padding: 20rpx; width: 100%; min-height: 88rpx; }
+.picker-value { display: flex; justify-content: space-between; align-items: center; }
+.input { margin-top: 16rpx; height: 88rpx; }
+.arrow { color: #666; font-size: 26rpx; margin-left: 16rpx; }
+.keyboard-button { margin: 0 0 20rpx; }
+.hint { color: #666; font-size: 26rpx; margin-bottom: 20rpx; overflow-wrap: break-word; }
+.list-header, .list-row { display: flex; padding: 20rpx 0; border-bottom: 1rpx solid #ddd; font-size: 28rpx; }
+.list-header { font-weight: 600; }
+.list-header text, .list-row text { width: 33.333%; min-width: 0; }
+.list-header text:nth-child(2), .list-row text:nth-child(2) { text-align: center; }
+.list-header text:last-child, .list-row text:last-child { text-align: right; }

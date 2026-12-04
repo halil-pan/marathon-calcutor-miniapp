@@ -1,0 +1,2 @@
+page { background: #fff; color: #222; font-size: 30rpx; }
+view, input, text, picker, button { box-sizing: border-box; }
