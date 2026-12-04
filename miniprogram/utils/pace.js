@@ -2,6 +2,7 @@
 const DISTANCE_SCALE = 10000;
 const MAX_DISTANCE_KM = 1000;
 const MAX_TARGET_SECONDS = 86399;
+const MARATHON_UNITS = 421950;
 
 function parseDistance(raw) {
   if (typeof raw !== 'string' && typeof raw !== 'number') return { error: '请输入有效距离' };
@@ -45,39 +46,74 @@ function formatArrival(seconds) {
   return (days ? `次日 ` : '') + formatDuration(rounded % 86400);
 }
 
-function calculate({ distance, targetValue, startValue } = {}) {
+function splitUnits(finish, keySplits) {
+  const step = (keySplits ? 5 : 1) * DISTANCE_SCALE;
+  const splits = [];
+  for (let units = step; units < finish; units += step) splits.push(units);
+  if (keySplits && finish === MARATHON_UNITS) {
+    const halfway = finish / 2;
+    splits.splice(Math.floor(halfway / step), 0, halfway);
+  }
+  splits.push(finish);
+  return splits;
+}
+
+function calculate({ distance, targetValue, paceValue, startValue, keySplits = false } = {}) {
   const parsed = parseDistance(distance);
-  const targetSeconds = secondsFromTime(targetValue);
-  const startSeconds = secondsFromTime(startValue);
+  const byPace = paceValue !== undefined;
+  const inputSeconds = secondsFromTime(byPace ? paceValue : targetValue);
+  const hasStart = startValue !== undefined;
+  const startSeconds = hasStart ? secondsFromTime(startValue) : null;
   const error = parsed.error ||
-    (targetSeconds === null || targetSeconds === 0 ? '目标时间须在 00:00:01～23:59:59 之间' : '') ||
-    (startSeconds === null ? '请选择有效的开始时间（00:00:00～23:59:59）' : '');
+    (!inputSeconds ? `${byPace ? '配速' : '目标用时'}须在 00:00:01～23:59:59 之间` : '') ||
+    (hasStart && startSeconds === null ? '请选择有效的起跑时刻（00:00:00～23:59:59）' : '');
   if (error) return { ok: false, error, paceText: '', rows: [] };
 
   const distanceKm = parsed.units / DISTANCE_SCALE;
-  const paceSeconds = targetSeconds / distanceKm;
-  const rows = [];
-  for (let i = 1; i <= Math.ceil(distanceKm); i += 1) {
-    const units = Math.min(i * DISTANCE_SCALE, parsed.units);
-    // Each cumulative value comes directly from the exact total and distance.
-    // Never sum rounded split/pace strings; the final row is the target itself.
-    const elapsedSeconds = units === parsed.units ? targetSeconds : targetSeconds * units / parsed.units;
-    rows.push({ km: String(units / DISTANCE_SCALE), elapsedSeconds: Math.round(elapsedSeconds),
-      time: formatDuration(elapsedSeconds), finishTime: formatArrival(startSeconds + elapsedSeconds) });
+  const inputDistanceUnits = byPace ? DISTANCE_SCALE : parsed.units;
+  const paceSeconds = inputSeconds * DISTANCE_SCALE / inputDistanceUnits;
+  const targetSeconds = Math.round(inputSeconds * parsed.units / inputDistanceUnits);
+  if (targetSeconds < 1 || targetSeconds > MAX_TARGET_SECONDS) {
+    return { ok: false, error: '按此配速计算的完赛用时须在 00:00:01～23:59:59 之间', paceText: '', rows: [] };
   }
+
+  // Calculate each split from the original input before rounding any result.
+  const rows = splitUnits(parsed.units, keySplits).map(units => {
+    const elapsedSeconds = Math.round(inputSeconds * units / inputDistanceUnits);
+    return {
+      km: String(units / DISTANCE_SCALE),
+      elapsedSeconds,
+      time: formatDuration(elapsedSeconds),
+      finishTime: hasStart ? formatArrival(startSeconds + elapsedSeconds) : ''
+    };
+  });
   return { ok: true, error: '', distanceKm, targetSeconds, paceSeconds, paceText: formatPace(paceSeconds), rows };
 }
 
-// Preset distance changes retain the most recent valid pace. Custom typing keeps
-// the target time. An out-of-range converted duration keeps the existing target.
-function targetForDistance(distance, paceSeconds, currentTarget) {
-  const parsed = parseDistance(distance);
-  const seconds = parsed.error ? NaN : Math.round(parsed.units / DISTANCE_SCALE * paceSeconds);
-  if (!Number.isFinite(seconds) || seconds < 1 || seconds > MAX_TARGET_SECONDS) {
-    return { value: currentTarget.slice(), notice: '按当前配速换算超出目标时间范围，已保留原目标时间，请调整。' };
+function formatPacePlan(input) {
+  const result = calculate({ ...input, keySplits: Number(input.distance) > 10 });
+  if (!result.ok) return '';
+
+  const { distanceKm, paceText, rows } = result;
+  const finish = rows[rows.length - 1];
+  const hasStart = Boolean(finish.finishTime);
+  const lines = [
+    `配速计划 · ${distanceKm} 公里`,
+    `平均配速 ${paceText} / 公里`,
+    `完赛用时 ${finish.time}`
+  ];
+  if (hasStart) {
+    lines.push(`起跑时刻 ${formatDuration(secondsFromTime(input.startValue))}`, `预计完赛 ${finish.finishTime}`);
   }
-  return { value: timeFromSeconds(seconds), notice: '' };
+  lines.push('', hasStart ? '分段（累计用时 / 到达时刻）' : '分段（累计用时）');
+  for (const row of rows) {
+    const halfway = distanceKm === MARATHON_UNITS / DISTANCE_SCALE && Number(row.km) === distanceKm / 2;
+    const point = row === finish ? '终点 ' : (halfway ? '半程 ' : '');
+    const arrival = hasStart ? ` / ${row.finishTime}` : '';
+    lines.push(`${point}${row.km} 公里  ${row.time}${arrival}`);
+  }
+  return lines.join('\n');
 }
 
 module.exports = { calculate, parseDistance, secondsFromTime, timeFromSeconds, formatDuration,
-  formatPace, formatArrival, targetForDistance, MAX_DISTANCE_KM, MAX_TARGET_SECONDS };
+  formatPace, formatPacePlan, MAX_TARGET_SECONDS };

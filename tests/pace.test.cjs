@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { calculate, targetForDistance, formatPace, parseDistance } = require('../miniprogram/utils/pace');
+const { calculate, formatPace, formatPacePlan, parseDistance } = require('../miniprogram/utils/pace');
 const run = (distance, targetValue, startValue = [8, 0, 0]) => calculate({ distance, targetValue, startValue });
 
 test('5/10 km: exact whole-minute pace, final duration and arrival', () => {
@@ -79,11 +79,53 @@ test('reject zero/invalid target and invalid start, accept midnight start', () =
   assert.equal(run('10', [1, 0, 0], [0, 0, 0]).rows.at(-1).finishTime, '01:00:00');
 });
 
-test('preset duration follows exact last valid pace and handles range overflow', () => {
-  assert.deepEqual(targetForDistance(10, 360, [4, 13, 10]), { value: [1, 0, 0], notice: '' });
-  const prior = run('10', [1, 23, 45]);
-  assert.deepEqual(targetForDistance(5, prior.paceSeconds, [1, 23, 45]).value, [0, 41, 53]);
-  const outOfRange = targetForDistance(42.195, 863990000, [23, 59, 59]);
-  assert.deepEqual(outOfRange.value, [23, 59, 59]);
-  assert.ok(outOfRange.notice);
+test('pace input determines finish time and exact whole-kilometer splits', () => {
+  const paceValue = [0, 6, 0];
+  for (const [distance, expected] of [[10, '01:00:00'], [21.0975, '02:06:35'], ['12.345', '01:14:04']]) {
+    const result = calculate({ distance, paceValue, startValue: [0, 0, 0] });
+    assert.equal(result.ok, true);
+    assert.equal(result.paceText, '06:00');
+    assert.equal(result.rows[0].time, '00:06:00');
+    assert.equal(result.rows.at(-1).time, expected);
+    assert.equal(result.rows.at(-1).finishTime, expected);
+  }
+  for (const [distance, pace] of [[42.195, [0, 0, 0]], [0.0001, [0, 0, 1]], [1000, paceValue]]) {
+    assert.equal(calculate({ distance, paceValue: pace }).ok, false);
+  }
+});
+
+test('key splits include the full marathon halfway mark and fractional finish', () => {
+  const full = calculate({ distance: 42.195, targetValue: [4, 0, 0], keySplits: true });
+  assert.deepEqual(full.rows.map(row => row.km), ['5', '10', '15', '20', '21.0975', '25', '30', '35', '40', '42.195']);
+  assert.equal(full.rows[0].time, '00:28:26');
+  assert.equal(full.rows[4].time, '02:00:00');
+  assert.equal(full.rows.at(-1).time, '04:00:00');
+  assert.ok(full.rows.every(row => row.finishTime === ''));
+  const half = calculate({ distance: 21.0975, paceValue: [0, 6, 0], keySplits: true });
+  assert.deepEqual(half.rows.map(row => row.km), ['5', '10', '15', '20', '21.0975']);
+  const five = calculate({ distance: 5, paceValue: [0, 6, 0], keySplits: true });
+  assert.deepEqual(five.rows.map(row => row.km), ['5']);
+});
+
+test('copied marathon plan uses key splits and includes overnight arrivals when set', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], keySplits: false };
+  const plan = formatPacePlan(input);
+  assert.match(plan, /^配速计划 · 42\.195 公里\n平均配速 05:41 \/ 公里\n完赛用时 04:00:00\n/);
+  assert.match(plan, /\n5 公里  00:28:26\n/);
+  assert.match(plan, /\n半程 21\.0975 公里  02:00:00\n/);
+  assert.match(plan, /终点 42\.195 公里  04:00:00$/);
+  assert.doesNotMatch(plan, /\n1 公里|起跑时刻|预计完赛|到达时刻/);
+
+  const scheduledPlan = formatPacePlan({ ...input, startValue: [23, 0, 0] });
+  assert.match(scheduledPlan, /起跑时刻 23:00:00\n预计完赛 次日 03:00:00/);
+  assert.match(scheduledPlan, /\n半程 21\.0975 公里  02:00:00 \/ 次日 01:00:00\n/);
+});
+
+test('copied short custom plan uses the selected pace and preserves the fractional finish', () => {
+  const input = { distance: '2.5', paceValue: [0, 6, 0], startValue: [0, 0, 0] };
+  const plan = formatPacePlan(input);
+  assert.match(plan, /配速计划 · 2\.5 公里\n平均配速 06:00 \/ 公里\n完赛用时 00:15:00/);
+  assert.match(plan, /\n1 公里  00:06:00 \/ 00:06:00\n2 公里  00:12:00 \/ 00:12:00\n/);
+  assert.match(plan, /终点 2\.5 公里  00:15:00 \/ 00:15:00$/);
+  assert.equal(formatPacePlan({ ...input, distance: '2.' }), '');
 });

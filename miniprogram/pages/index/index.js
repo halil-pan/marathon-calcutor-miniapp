@@ -1,7 +1,19 @@
-const { calculate, targetForDistance, formatDuration, secondsFromTime } = require('../../utils/pace');
-const distanceOptions = ['5 公里', '10 公里', '半马（21.0975 公里）', '全马（42.195 公里）', '自定义'];
+const { calculate, formatDuration, formatPacePlan, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
+const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
 const distances = [5, 10, 21.0975, 42.195];
+const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
+  .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
+const defaultStartPickerValue = [8, 0, 0];
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
+
+function calculationInput(state) {
+  return {
+    distance: distances[state.distanceIndex] ?? state.customDistance,
+    targetValue: state.targetValue,
+    paceValue: state.mode === 'pace' ? state.paceValue : undefined,
+    startValue: state.startValue || undefined
+  };
+}
 
 Page({
   data: {
@@ -10,38 +22,66 @@ Page({
     customDistance: '',
     customDistanceInitialValue: '',
     timeRanges: [range(24), range(60), range(60)],
+    mode: 'target',
     targetValue: [4, 13, 10],
     targetPickerValue: [4, 13, 10],
-    startValue: [8, 0, 0],
-    startPickerValue: [8, 0, 0],
-    targetText: '04:13:10',
-    startText: '08:00:00',
+    paceValue: [0, 6, 0],
+    pacePickerValue: [0, 6, 0],
+    startValue: null,
+    startPickerValue: defaultStartPickerValue.slice(),
+    splitSelection: '',
+    targetPresets: [],
+    selectedTargetSeconds: 0,
+    distanceText: '',
+    targetText: '',
+    startText: '',
     error: '',
-    notice: '',
     paceText: '',
+    paceInputText: '',
+    finishDuration: '',
+    finishArrival: '',
+    keySplits: false,
+    canChooseSplits: false,
+    isFullMarathon: false,
     rows: []
   },
   onLoad() {
-    this._lastValidPace = 360;
     this.updateCalculation();
   },
   onDistanceChange(event) {
-    const distanceIndex = Number(event.detail.value);
-    if (!Number.isInteger(distanceIndex) || distanceIndex < 0 || distanceIndex > 4) return;
-    const patch = { distanceIndex, notice: '' };
-    if (distanceIndex === 4 && this.data.distanceIndex !== 4) {
+    const distanceIndex = Number(event.currentTarget.dataset.index);
+    if (distanceIndex === this.data.distanceIndex) return;
+    const patch = { distanceIndex, splitSelection: '' };
+    if (distanceIndex === distances.length) {
       // Restore the last edit when the field mounts, without writing back on each keypress.
       patch.customDistanceInitialValue = this.data.customDistance;
-    } else if (distanceIndex !== 4) {
-      const target = targetForDistance(distances[distanceIndex], this._lastValidPace, this.data.targetValue);
-      patch.targetValue = target.value;
-      patch.targetPickerValue = target.value.slice();
-      patch.notice = target.notice;
     }
     this.updateCalculation(patch);
   },
   onCustomInput(event) {
-    this.updateCalculation({ customDistance: event.detail.value, notice: '' });
+    this.updateCalculation({ customDistance: event.detail.value });
+  },
+  onModeChange(event) {
+    const mode = event.currentTarget.dataset.mode;
+    if (mode === this.data.mode) return;
+    const patch = { mode };
+    const result = this._result;
+    if (result.ok) {
+      const seconds = mode === 'pace' ? Math.round(result.paceSeconds) : result.targetSeconds;
+      if (seconds >= 1 && seconds <= MAX_TARGET_SECONDS) {
+        const value = timeFromSeconds(seconds);
+        patch[`${mode}Value`] = value;
+        patch[`${mode}PickerValue`] = value.slice();
+      }
+    }
+    this.updateCalculation(patch);
+  },
+  onTargetPreset(event) {
+    const value = timeFromSeconds(Number(event.currentTarget.dataset.seconds));
+    this.updateCalculation({ targetValue: value, targetPickerValue: value.slice() });
+  },
+  onSplitChange(event) {
+    this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
   },
   onTimeColumnChange(event) {
     const kind = event.currentTarget.dataset.kind;
@@ -52,26 +92,52 @@ Page({
   onTimeChange(event) {
     const kind = event.currentTarget.dataset.kind;
     const value = event.detail.value.map(Number);
-    this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice(), notice: '' });
+    this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice() });
   },
   onTimeCancel(event) {
     const kind = event.currentTarget.dataset.kind;
-    this.setData({ [`${kind}PickerValue`]: this.data[`${kind}Value`].slice() });
+    const value = this.data[`${kind}Value`] || defaultStartPickerValue;
+    this.setData({ [`${kind}PickerValue`]: value.slice() });
+  },
+  onClearStart() {
+    this.updateCalculation({ startValue: null, startPickerValue: defaultStartPickerValue.slice() });
+  },
+  onCopyPlan() {
+    const data = formatPacePlan(calculationInput(this.data));
+    if (!data) return;
+    wx.setClipboardData({
+      data,
+      fail() {
+        wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+      }
+    });
   },
   dismissKeyboard() { wx.hideKeyboard(); },
   updateCalculation(patch = {}) {
     const state = Object.assign({}, this.data, patch);
-    const result = calculate({
-      distance: state.distanceIndex === 4 ? state.customDistance : distances[state.distanceIndex],
-      targetValue: state.targetValue,
-      startValue: state.startValue
-    });
-    if (result.ok) this._lastValidPace = result.paceSeconds;
+    const input = calculationInput(state);
+    const presetDistance = distances[state.distanceIndex];
+    const distanceKm = Number(input.distance);
+    const canChooseSplits = distanceKm > 5;
+    const keySplits = canChooseSplits && (state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10);
+    const targetSeconds = secondsFromTime(state.targetValue);
+    const result = calculate({ ...input, keySplits });
+    this._result = result;
+    const finish = result.rows[result.rows.length - 1];
     this.setData(Object.assign({}, patch, {
-      targetText: formatDuration(secondsFromTime(state.targetValue)),
-      startText: formatDuration(secondsFromTime(state.startValue)),
+      targetPresets: targetPresets[state.distanceIndex],
+      selectedTargetSeconds: targetSeconds,
+      distanceText: presetDistance > 10 ? `${presetDistance} 公里` : '',
+      targetText: formatDuration(targetSeconds),
+      paceInputText: formatDuration(secondsFromTime(state.paceValue)),
+      startText: state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '',
       error: result.error,
       paceText: result.paceText,
+      finishDuration: finish ? finish.time : '',
+      finishArrival: finish ? finish.finishTime : '',
+      keySplits,
+      canChooseSplits,
+      isFullMarathon: result.distanceKm === distances[3],
       rows: result.rows
     }));
   }

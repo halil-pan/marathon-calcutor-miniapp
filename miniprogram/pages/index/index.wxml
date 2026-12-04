@@ -1,33 +1,79 @@
 <view class="wrapper">
-  <view class="title">马拉松配速计算器</view>
   <view class="field">
-    <text class="label">距离</text>
-    <picker id="distance-picker" mode="selector" range="{{distanceOptions}}" value="{{distanceIndex}}" bindchange="onDistanceChange">
-      <view class="picker-value">{{distanceOptions[distanceIndex]}}<text class="arrow">选择</text></view>
-    </picker>
+    <view class="field-heading">
+      <text class="label">距离</text>
+      <text wx:if="{{distanceText}}" class="meta">{{distanceText}}</text>
+    </view>
+    <view class="distance-options">
+      <button wx:for="{{distanceOptions}}" wx:key="*this" id="distance-{{index}}" class="choice {{distanceIndex === index ? 'selected' : ''}}" hover-class="control-hover" data-index="{{index}}" bindtap="onDistanceChange">{{item}}</button>
+    </view>
     <input wx:if="{{distanceIndex === 4}}" id="custom-distance" class="input" type="digit" value="{{customDistanceInitialValue}}" maxlength="9" placeholder="输入自定义距离（公里）" confirm-type="done" bindinput="onCustomInput" bindconfirm="dismissKeyboard" />
-    <view wx:if="{{distanceIndex === 4}}" class="field-hint">0.0001～1000 公里，最多 4 位小数</view>
+    <view wx:if="{{distanceIndex === 4}}" class="custom-detail">
+      <text class="meta">0.0001～1000 公里，最多 4 位小数</text>
+      <button class="text-button keyboard-button" hover-class="control-hover" bindtap="dismissKeyboard">收起键盘</button>
+    </view>
   </view>
-  <view class="field">
-    <text class="label">目标时间（时 / 分 / 秒）</text>
+
+  <view class="options mode-options">
+    <button id="mode-target" class="choice {{mode === 'target' ? 'selected' : ''}}" hover-class="control-hover" data-mode="target" bindtap="onModeChange">按目标用时</button>
+    <button id="mode-pace" class="choice {{mode === 'pace' ? 'selected' : ''}}" hover-class="control-hover" data-mode="pace" bindtap="onModeChange">按配速</button>
+  </view>
+
+  <view wx:if="{{mode === 'target'}}" class="field">
+    <view class="field-heading"><text class="label">目标用时</text><text class="meta">时 : 分 : 秒</text></view>
     <picker id="target-picker" mode="multiSelector" range="{{timeRanges}}" value="{{targetPickerValue}}" data-kind="target" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
-      <view class="picker-value">{{targetText}}<text class="arrow">选择</text></view>
+      <view class="picker-value">{{targetText}}<text class="meta">调整</text></view>
+    </picker>
+    <view wx:if="{{targetPresets.length}}" class="options target-presets">
+      <button wx:for="{{targetPresets}}" wx:key="seconds" id="target-preset-{{item.seconds}}" class="choice {{selectedTargetSeconds === item.seconds ? 'selected' : ''}}" hover-class="control-hover" data-seconds="{{item.seconds}}" bindtap="onTargetPreset">{{item.label}}</button>
+    </view>
+  </view>
+  <view wx:else class="field">
+    <view class="field-heading"><text class="label">每公里配速</text><text class="meta">时 : 分 : 秒</text></view>
+    <picker id="pace-picker" mode="multiSelector" range="{{timeRanges}}" value="{{pacePickerValue}}" data-kind="pace" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+      <view class="picker-value">{{paceInputText}}<text class="meta">调整</text></view>
     </picker>
   </view>
-  <view class="field">
-    <text class="label">开始时间（时 / 分 / 秒）</text>
-    <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
-      <view class="picker-value">{{startText}}<text class="arrow">选择</text></view>
-    </picker>
-  </view>
-  <button wx:if="{{distanceIndex === 4}}" class="keyboard-button" size="mini" bindtap="dismissKeyboard">收起键盘</button>
-  <view wx:if="{{notice}}" id="notice" class="hint">{{notice}}</view>
+
   <view wx:if="{{error}}" id="error" class="error" aria-role="alert">{{error}}</view>
-  <block wx:else>
-    <view class="result"><text class="label">建议配速</text><view><text id="pace" class="pace">{{paceText}}</text><text> / 公里</text></view></view>
-    <view class="label">每公里累计用时</view>
-    <view class="hint">均匀配速估算，用时四舍五入到秒。</view>
-    <view class="list-header"><text>公里数</text><text>累计用时</text><text>完成时间</text></view>
-    <view wx:for="{{rows}}" wx:key="km" class="list-row"><text class="km">{{item.km}}</text><text class="elapsed">{{item.time}}</text><text class="finish">{{item.finishTime}}</text></view>
+  <view wx:else class="result">
+    <view class="result-metric">
+      <text class="meta">平均配速</text>
+      <view><text id="pace" class="result-value">{{paceText}}</text><text class="result-unit"> / 公里</text></view>
+    </view>
+    <view class="result-metric">
+      <text class="meta">完赛用时</text>
+      <text id="finish-duration" class="result-value">{{finishDuration}}</text>
+    </view>
+    <view wx:if="{{finishArrival}}" class="result-arrival">预计 <text id="finish-arrival">{{finishArrival}}</text> 完赛</view>
+    <button id="copy-plan" class="choice copy-plan" hover-class="control-hover" bindtap="onCopyPlan">复制配速计划</button>
+  </view>
+
+  <view class="start-row">
+    <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+      <view class="text-button">{{startText ? '起跑时刻 ' + startText : '+ 添加起跑时刻'}}</view>
+    </picker>
+    <button wx:if="{{startText}}" id="clear-start" class="text-button secondary-button" hover-class="control-hover" bindtap="onClearStart">清除</button>
+  </view>
+
+  <block wx:if="{{!error}}">
+    <view class="split-heading">
+      <text class="label">分段</text>
+      <view wx:if="{{canChooseSplits}}" class="options split-options">
+        <button id="split-key" class="choice {{keySplits ? 'selected' : ''}}" hover-class="control-hover" data-split="key" bindtap="onSplitChange">关键分段</button>
+        <button id="split-kilometers" class="choice {{keySplits ? '' : 'selected'}}" hover-class="control-hover" data-split="kilometers" bindtap="onSplitChange">逐公里</button>
+      </view>
+    </view>
+    <view class="list-header"><text>距离（公里）</text><text>累计用时</text><text wx:if="{{startText}}" class="finish">到达时刻</text></view>
+    <view wx:for="{{rows}}" wx:key="km" class="list-row {{index === rows.length - 1 ? 'finish-row' : ''}}">
+      <view class="split-distance">
+        <text class="km">{{item.km}}</text>
+        <text wx:if="{{index === rows.length - 1}}" class="split-label">终点</text>
+        <text wx:elif="{{isFullMarathon && item.km === '21.0975'}}" class="split-label">半程</text>
+      </view>
+      <text class="elapsed">{{item.time}}</text>
+      <text wx:if="{{startText}}" class="finish">{{item.finishTime}}</text>
+    </view>
+    <view class="split-note meta">按均匀配速估算，时间四舍五入到秒。</view>
   </block>
 </view>
