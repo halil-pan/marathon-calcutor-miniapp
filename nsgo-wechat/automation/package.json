@@ -1,8 +1,0 @@
-{
-  "name": "marathon-nsgo-simulator-checks",
-  "version": "0.0.0",
-  "private": true,
-  "dependencies": {
-    "miniprogram-automator": "0.13.0"
-  }
-}

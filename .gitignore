@@ -1,7 +1,5 @@
-dist/
-deploy_versions/
-.temp/
-.rn_temp/
 node_modules/
+project.private.config.json
+.local/
 .DS_Store
-.swc
+__pycache__/

@@ -1,42 +1,17 @@
 {
-  "miniprogramRoot": "dist/",
-  "projectname": "marathon-calcutor-miniapp",
-  "description": "马拉松计算器",
   "appid": "wx6c64a5c2999ff1c9",
-  "setting": {
-    "urlCheck": true,
-    "es6": false,
-    "enhance": false,
-    "compileHotReLoad": false,
-    "postcss": false,
-    "preloadBackgroundData": false,
-    "minified": false,
-    "newFeature": true,
-    "autoAudits": false,
-    "coverView": true,
-    "showShadowRootInWxmlPanel": false,
-    "scopeDataCheck": false,
-    "useCompilerModule": false,
-    "babelSetting": {
-      "ignore": [],
-      "disablePlugins": [],
-      "outputPath": ""
-    }
-  },
+  "projectname": "marathon-calcutor-miniapp",
+  "description": "马拉松配速计算器 · 微信原生",
+  "miniprogramRoot": "miniprogram/",
   "compileType": "miniprogram",
-  "simulatorType": "wechat",
-  "simulatorPluginLibVersion": {},
-  "condition": {},
-  "libVersion": "3.8.0",
-  "srcMiniprogramRoot": "dist/",
-  "packOptions": {
-    "ignore": [],
-    "include": []
+  "libVersion": "3.18.2",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "urlCheck": true,
+    "compileHotReLoad": false
   },
-  "editorSetting": {
-    "tabIndent": "insertSpaces",
-    "tabSize": 2
-  },
-  "cloudfunctionTemplateRoot": "cloudfunctionTemplate/",
-  "cloudfunctionRoot": "cloudfunctions/"
+  "packOptions": { "ignore": [], "include": [] },
+  "editorSetting": { "tabIndent": "insertSpaces", "tabSize": 2 }
 }

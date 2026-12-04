@@ -1,8 +1,0 @@
-=== RUN   TestDistanceConfirmAndCancel
---- PASS: TestDistanceConfirmAndCancel (0.10s)
-=== RUN   TestTimeFieldsAndInitialValues
---- PASS: TestTimeFieldsAndInitialValues (0.02s)
-=== RUN   TestLastRowCanScrollIntoView
---- PASS: TestLastRowCanScrollIntoView (0.11s)
-PASS
-ok  	github.com/halil-pan/marathon-calcutor-miniapp/nsgo-wechat	1.119s
