@@ -285,3 +285,12 @@
 .halfway-row, .finish-row { font-weight: 700; }
 .finish-row { background: var(--finish); }
 .split-note { margin-top: 17rpx; }
+
+.pace-image-canvas {
+  position: fixed;
+  top: 0;
+  left: -2px;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}

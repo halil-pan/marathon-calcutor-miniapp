@@ -1,5 +1,7 @@
 const { calculate, formatDuration, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
 const { createPlanStorage, snapshotState, distances, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
+const { createPaceImage, drawPaceImage } = require('../../utils/pace-card');
+const albumScope = 'scope.writePhotosAlbum';
 const pagePath = 'pages/index/index';
 const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
@@ -16,6 +18,10 @@ const defaultPlan = {
   splitSelection: ''
 };
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
+
+function sharePath(query) {
+  return `/${pagePath}${query ? '?' + query : ''}`;
+}
 
 function calculationInput(state) {
   return {
@@ -70,6 +76,7 @@ Page({
     ...restorePlanPatch(defaultPlan),
     timeRanges: [range(24), range(60), range(60)],
     favorites: [],
+    needsAlbumPermission: false,
     targetPresets: [],
     selectedTargetSeconds: 0,
     distanceText: '',
@@ -167,7 +174,7 @@ Page({
   },
   onShareAppMessage() {
     const { title, query } = this.sharePlan();
-    return { title, path: `/${pagePath}${query ? '?' + query : ''}` };
+    return { title, path: sharePath(query) };
   },
   onShareTimeline() {
     return this.sharePlan();
@@ -240,6 +247,85 @@ Page({
   saveFavorites(favorites) {
     if (this._planStorage.saveFavorites(favorites)) this.setData({ favorites });
     else wx.showToast({ title: '收藏更新失败，请重试', icon: 'none' });
+  },
+  async onExportImage() {
+    const result = this._result;
+    if (!result?.ok || this._exporting) return;
+    const { startText } = this.data;
+    const entrancePath = sharePath(this.sharePlan().query);
+    this._exporting = true;
+    let failureMessage = '出图失败，请重试';
+    try {
+      const { tapIndex: format } = await wx.showActionSheet({ itemList: ['配速卡片', '配速手环'] });
+      const image = createPaceImage(result, { kind: format === 0 ? 'card' : 'band', startText });
+      const filePath = await this.exportPaceImage(image);
+      const { tapIndex: action } = await wx.showActionSheet({ itemList: ['保存到相册', '转发图片'] });
+      if (action === 0) {
+        failureMessage = '保存失败，请重试';
+        await this.savePaceImage(filePath);
+      } else {
+        failureMessage = '转发失败，请重试';
+        await wx.showShareImageMenu({ path: filePath, entrancePath, needShowEntrance: true });
+      }
+    } catch (error) {
+      if (!/cancel/i.test(error?.errMsg || '')) wx.showToast({ title: failureMessage, icon: 'none' });
+    } finally {
+      this._exporting = false;
+    }
+  },
+  exportPaceImage(image) {
+    return new Promise((resolve, reject) => {
+      this.createSelectorQuery().select('#pace-image-canvas').fields({ node: true }).exec(([selection]) => {
+        try {
+          const canvas = selection.node;
+          drawPaceImage(canvas, image);
+          wx.canvasToTempFilePath({
+            canvas,
+            width: image.width,
+            height: image.height,
+            destWidth: image.width,
+            destHeight: image.height,
+            fileType: 'png',
+            success: ({ tempFilePath }) => resolve(tempFilePath),
+            fail: reject
+          });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  },
+  async savePaceImage(filePath) {
+    try {
+      await wx.saveImageToPhotosAlbum({ filePath });
+    } catch (error) {
+      const setting = await wx.getSetting().catch(() => null);
+      if (setting?.authSetting?.[albumScope] !== false &&
+          !/auth (deny|denied|reject)|authorize:fail|permission denied/i.test(error?.errMsg || '')) throw error;
+
+      this._pendingAlbumImage = filePath;
+      this.setData({ needsAlbumPermission: true });
+      wx.showToast({ title: '请开启相册权限后保存', icon: 'none' });
+      return;
+    }
+    this._pendingAlbumImage = null;
+    if (this.data.needsAlbumPermission) this.setData({ needsAlbumPermission: false });
+    wx.showToast({ title: '已保存到相册', icon: 'success' });
+  },
+  async onOpenAlbumSetting() {
+    const filePath = this._pendingAlbumImage;
+    if (!filePath || this._exporting) return;
+    this._exporting = true;
+    try {
+      // WeChat requires a direct button tap to open settings.
+      const { authSetting } = await wx.openSetting();
+      if (authSetting?.[albumScope]) await this.savePaceImage(filePath);
+      else wx.showToast({ title: '相册权限未开启', icon: 'none' });
+    } catch {
+      wx.showToast({ title: '操作失败，请重试', icon: 'none' });
+    } finally {
+      this._exporting = false;
+    }
   },
   onCopyPlan() {
     const data = formatPacePlan(calculationInput(this.data));

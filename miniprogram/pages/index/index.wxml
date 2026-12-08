@@ -34,6 +34,8 @@
           <text>复制配速计划</text>
         </button>
         <button id="share-plan" class="choice result-action" hover-class="control-hover" open-type="share">分享计划</button>
+        <button id="export-image" class="choice result-action" hover-class="control-hover" bindtap="onExportImage">生成图片</button>
+        <button wx:if="{{needsAlbumPermission}}" id="album-settings" class="choice result-action" hover-class="control-hover" bindtap="onOpenAlbumSetting">开启相册权限</button>
       </view>
     </view>
   </view>
@@ -146,3 +148,4 @@
     <view class="split-note meta">按均匀配速估算，时间四舍五入到秒。</view>
   </block>
 </view>
+<canvas type="2d" id="pace-image-canvas" class="pace-image-canvas" aria-hidden="true" />
