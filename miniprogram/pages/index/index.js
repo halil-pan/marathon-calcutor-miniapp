@@ -1,9 +1,10 @@
-const { calculate, formatDuration, formatPacePlan, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
+const { calculate, formatDuration, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
 const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
 const distances = [5, 10, 21.0975, 42.195];
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
   .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
-const defaultStartPickerValue = [8, 0, 0];
+const defaultTargetValue = [4, 0, 0];
+const defaultStartPickerValue = [7, 0, 0];
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
 
 function calculationInput(state) {
@@ -15,6 +16,38 @@ function calculationInput(state) {
   };
 }
 
+function secondsFromQuery(value) {
+  if (typeof value !== 'string' || !/^\d{1,5}$/.test(value)) return null;
+  const seconds = Number(value);
+  return seconds <= MAX_TARGET_SECONDS ? seconds : null;
+}
+
+function pacePlanPatch(query) {
+  if (query.pacePlan !== '1') return {};
+  const { distanceKm, mode, split } = query;
+  const seconds = secondsFromQuery(query.seconds);
+  const startSeconds = query.startSeconds === undefined ? null : secondsFromQuery(query.startSeconds);
+  if (parseDistance(distanceKm).error || !seconds || !['target', 'pace'].includes(mode) ||
+      !['key', 'kilometers'].includes(split) ||
+      (query.startSeconds !== undefined && startSeconds === null)) return {};
+
+  const distanceIndex = distances.indexOf(Number(distanceKm));
+  const customDistance = distanceIndex === -1 ? String(Number(distanceKm)) : '';
+  const value = timeFromSeconds(seconds);
+  const startValue = startSeconds === null ? null : timeFromSeconds(startSeconds);
+  return {
+    distanceIndex: distanceIndex === -1 ? distances.length : distanceIndex,
+    customDistance,
+    customDistanceInitialValue: customDistance,
+    mode,
+    [`${mode}Value`]: value,
+    [`${mode}PickerValue`]: value.slice(),
+    startValue,
+    startPickerValue: (startValue || defaultStartPickerValue).slice(),
+    splitSelection: split
+  };
+}
+
 Page({
   data: {
     distanceOptions,
@@ -23,11 +56,11 @@ Page({
     customDistanceInitialValue: '',
     timeRanges: [range(24), range(60), range(60)],
     mode: 'target',
-    targetValue: [4, 13, 10],
-    targetPickerValue: [4, 13, 10],
+    targetValue: defaultTargetValue.slice(),
+    targetPickerValue: defaultTargetValue.slice(),
     paceValue: [0, 6, 0],
     pacePickerValue: [0, 6, 0],
-    startValue: null,
+    startValue: defaultStartPickerValue.slice(),
     startPickerValue: defaultStartPickerValue.slice(),
     splitSelection: '',
     targetPresets: [],
@@ -40,13 +73,15 @@ Page({
     paceInputText: '',
     finishDuration: '',
     finishArrival: '',
+    halfwayText: '',
+    finishDistance: '',
     keySplits: false,
     canChooseSplits: false,
     isFullMarathon: false,
     rows: []
   },
-  onLoad() {
-    this.updateCalculation();
+  onLoad(query = {}) {
+    this.updateCalculation(pacePlanPatch(query));
   },
   onDistanceChange(event) {
     const distanceIndex = Number(event.currentTarget.dataset.index);
@@ -135,9 +170,11 @@ Page({
       paceText: result.paceText,
       finishDuration: finish ? finish.time : '',
       finishArrival: finish ? finish.finishTime : '',
+      halfwayText: result.halfway ? result.halfway.finishTime || result.halfway.time : '',
+      finishDistance: finish ? finish.km : '',
       keySplits,
       canChooseSplits,
-      isFullMarathon: result.distanceKm === distances[3],
+      isFullMarathon: Boolean(result.halfway),
       rows: result.rows
     }));
   }

@@ -78,7 +78,7 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
   }
 
   // Calculate each split from the original input before rounding any result.
-  const rows = splitUnits(parsed.units, keySplits).map(units => {
+  function splitAt(units) {
     const elapsedSeconds = Math.round(inputSeconds * units / inputDistanceUnits);
     return {
       km: String(units / DISTANCE_SCALE),
@@ -86,8 +86,10 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
       time: formatDuration(elapsedSeconds),
       finishTime: hasStart ? formatArrival(startSeconds + elapsedSeconds) : ''
     };
-  });
-  return { ok: true, error: '', distanceKm, targetSeconds, paceSeconds, paceText: formatPace(paceSeconds), rows };
+  }
+  const rows = splitUnits(parsed.units, keySplits).map(splitAt);
+  const halfway = parsed.units === MARATHON_UNITS ? splitAt(MARATHON_UNITS / 2) : null;
+  return { ok: true, error: '', distanceKm, targetSeconds, paceSeconds, paceText: formatPace(paceSeconds), rows, halfway };
 }
 
 function formatPacePlan(input) {

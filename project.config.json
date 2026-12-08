@@ -10,7 +10,9 @@
     "enhance": true,
     "minified": true,
     "urlCheck": true,
-    "compileHotReLoad": false
+    "compileHotReLoad": false,
+    "ignoreDevUnusedFiles": false,
+    "ignoreUploadUnusedFiles": false
   },
   "packOptions": { "ignore": [], "include": [] },
   "editorSetting": { "tabIndent": "insertSpaces", "tabSize": 2 }

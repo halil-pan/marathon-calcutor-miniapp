@@ -99,12 +99,24 @@ test('key splits include the full marathon halfway mark and fractional finish', 
   assert.deepEqual(full.rows.map(row => row.km), ['5', '10', '15', '20', '21.0975', '25', '30', '35', '40', '42.195']);
   assert.equal(full.rows[0].time, '00:28:26');
   assert.equal(full.rows[4].time, '02:00:00');
+  assert.deepEqual(full.halfway, full.rows[4]);
   assert.equal(full.rows.at(-1).time, '04:00:00');
   assert.ok(full.rows.every(row => row.finishTime === ''));
   const half = calculate({ distance: 21.0975, paceValue: [0, 6, 0], keySplits: true });
   assert.deepEqual(half.rows.map(row => row.km), ['5', '10', '15', '20', '21.0975']);
+  assert.equal(half.halfway, null);
   const five = calculate({ distance: 5, paceValue: [0, 6, 0], keySplits: true });
   assert.deepEqual(five.rows.map(row => row.km), ['5']);
+});
+
+test('full marathon halfway preview is stable across split views and midnight', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 1], startValue: [23, 0, 0] };
+  const key = calculate({ ...input, keySplits: true });
+  const kilometers = calculate(input);
+  assert.equal(kilometers.rows.some(row => row.km === '21.0975'), false);
+  assert.deepEqual(kilometers.halfway, key.halfway);
+  assert.equal(kilometers.halfway.time, '02:00:01');
+  assert.equal(kilometers.halfway.finishTime, '次日 01:00:01');
 });
 
 test('copied marathon plan uses key splits and includes overnight arrivals when set', () => {

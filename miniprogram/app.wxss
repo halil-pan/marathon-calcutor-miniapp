@@ -1,2 +1,77 @@
-page { background: #fff; color: #222; font-size: 30rpx; }
+page {
+  --page: #fcfdfe;
+  --ink: #161e27;
+  --muted: #53616f;
+  --accent: #0369a1;
+  --control: #edf2f6;
+  --rule: rgba(24, 48, 72, .15);
+  --edge: rgba(26, 53, 79, .20);
+  --selected: #e2f0fa;
+  --selected-ink: #075480;
+  --selected-edge: rgba(3, 105, 161, .33);
+  --route: #f0f5f9;
+  --axis: rgba(3, 105, 161, .46);
+  --node-ring: rgba(3, 105, 161, .12);
+  --finish: #edf4f8;
+  --card: #f2f7fb;
+  --card-ink: #152c3c;
+  --card-muted: #495e6c;
+  --card-edge: rgba(46, 103, 139, .24);
+  --card-rule: rgba(46, 103, 139, .22);
+  --card-glow: rgba(3, 105, 161, .13);
+  --card-sheen: rgba(210, 237, 254, .44);
+  --card-rim: rgba(255, 255, 255, .90);
+  --card-shadow: rgba(21, 63, 91, .20);
+  --card-number-shadow: none;
+  --card-button: #e5f0f7;
+  --card-button-ink: #075480;
+  --error-ink: #991b1b;
+  --error-edge: #ecd0d0;
+  --error-bg: #fef2f2;
+  --font-sans: "Hampe Mini Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Hampe Mini Mono", "Hampe Mini Sans", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 26rpx/1.45 var(--font-sans);
+}
+
+@media (prefers-color-scheme: dark) {
+  page {
+    --page: #0e141c;
+    --ink: #edf3f8;
+    --muted: #a3b0bc;
+    --accent: #38bdf8;
+    --control: #161f2a;
+    --rule: rgba(172, 202, 229, .21);
+    --edge: rgba(161, 195, 220, .25);
+    --selected: #1c3548;
+    --selected-ink: #d4effd;
+    --selected-edge: rgba(107, 201, 249, .32);
+    --route: #111c27;
+    --axis: rgba(80, 176, 231, .55);
+    --node-ring: rgba(56, 189, 248, .14);
+    --finish: #162531;
+    --card: #101c29;
+    --card-ink: #f2f7fa;
+    --card-muted: #aabbc9;
+    --card-edge: rgba(154, 197, 225, .27);
+    --card-rule: rgba(146, 190, 219, .20);
+    --card-glow: rgba(56, 189, 248, .28);
+    --card-sheen: rgba(194, 232, 255, .10);
+    --card-rim: rgba(232, 248, 255, .105);
+    --card-shadow: #000;
+    --card-number-shadow: 0 0 48rpx rgba(81, 187, 246, .15);
+    --card-button: #1c2d3c;
+    --card-button-ink: #f2f7fa;
+    --error-ink: #fecaca;
+    --error-edge: #664251;
+    --error-bg: #3a2028;
+  }
+}
+
 view, input, text, picker, button { box-sizing: border-box; }
+button, input { font-family: var(--font-sans); }
+.numeric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+}

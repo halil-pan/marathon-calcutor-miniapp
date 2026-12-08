@@ -47,9 +47,18 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 
 - 直接点选 5/10 公里、半马、全马或自定义距离。距离范围为 0.0001～1000 公里，最多 4 位小数。空值或末尾小数点等未完成输入会隐藏结果并显示提示。
 - 「按目标用时」固定目标用时并更新平均配速，常用距离可快捷选目标。「按配速」固定每公里配速并反算完赛用时。两种模式下，点选预设和输入自定义距离使用相同的规则。用时支持 00:00:01～23:59:59。
-- 首屏显示平均配速和完赛用时。可选填起跑时刻，查看预计完赛和各分段的到达时刻，跨午夜标“次日”。初始全马目标 04:13:10，配速显示 06:00 / 公里。
-- 半马和全马默认每 5 公里列出用时，并显示终点。全马同时显示半程。可切换到逐公里，最多 1000 行。每行从原始输入独立计算并四舍五入到秒，终点与首屏用时一致。
+- 默认全马 42.195 公里，目标 04:00:00，07:00 起跑。首屏突出计算结果，显示平均配速 05:41 / 公里与预计完赛 11:00。可调整或清除起跑时刻，跨午夜的到达时刻标记“次日”。
+- 分段区概览显示起点与终点，全马另显示半程。设置起跑时刻后显示预计到达时刻，清除后显示累计用时。半马和全马默认列出关键分段，也可切换到逐公里。每行从原始输入独立计算并四舍五入到秒。
 - 点击结果区的「复制配速计划」，将距离、平均配速、完赛用时和分段复制成纯文本。超过 10 公里时固定复制关键分段，已填起跑时刻时同时复制各分段的预计到达时刻。
+- 页面跟随微信日夜主题，随包加载 Hampe Sans 和 Hampe Mono 字体子集。更新页面文案后可用 FontTools 运行 `python3 scripts/build-hampe-fonts.py <Hachure 的 assets/fonts/hampe 目录>` 重新生成子集。字体授权位于 [miniprogram/assets/hampe](miniprogram/assets/hampe/)。
+
+## 微信 AI 开发模式
+
+`skills/pace-plan` 向微信 AI 提供 `calculatePacePlan`。对话可返回平均配速、完赛用时、累计分段及到达时刻。点对话里的小程序卡片会打开计算器，带入原参数并显示完整分段。
+
+在微信开发者工具 Nightly 的「小程序 AI 编译」中，可先单独调用原子接口，再用「全马 3 小时 30 分，7:30 起跑」测试对话和页面接力。预期平均配速为 04:59 / 公里，半程到达为 09:15:00，完赛时刻为 11:00:00。正式开通需通过微信评测、版本审核并发布。详见 [调试指南](https://developers.weixin.qq.com/miniprogram/dev/ai/debugging.html) 和 [上线须知](https://developers.weixin.qq.com/miniprogram/dev/ai/launch-and-exit/launch-guidelines.html)。
+
+独立分包需自带计算代码。修改 `miniprogram/utils/pace.js` 后，运行 `cp miniprogram/utils/pace.js miniprogram/skills/pace-plan/pace.js` 同步副本。Node 测试会检查两份内容是否一致。`project.config.json` 在调试和上传时保留由 AI 运行时加载的分包文件。
 
 ## 进度与历史
 

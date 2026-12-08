@@ -1,0 +1,10 @@
+{
+  "light": {
+    "navText": "black",
+    "pageColor": "#fcfdfe"
+  },
+  "dark": {
+    "navText": "white",
+    "pageColor": "#0e141c"
+  }
+}
