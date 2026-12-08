@@ -83,6 +83,12 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 
 独立分包需自带计算代码。修改 `miniprogram/utils/pace.js` 后，运行 `cp miniprogram/utils/pace.js miniprogram/skills/pace-plan/pace.js` 同步副本。Node 测试会检查两份内容是否一致。`project.config.json` 在调试和上传时保留由 AI 运行时加载的分包文件。
 
+## 搜一搜收录
+
+`miniprogram/sitemap.json` 允许 `pages/index/index` 被索引，其余页面（含 `pages/forecast/forecast`）仍为 disallow；规则首次匹配优先，因此 allow 规则写在 `*` 的 disallow 之前。sitemap 只能按页面粒度声明，带 `pacePlan` 参数的深链不单独收录；首页参数只有距离、用时、配速与起跑时刻，不含用户标识，可以安全索引。
+
+代码只能提供可索引声明，真正被搜一搜收录还需要发布上线，并在微信公众平台的「设置 → 基本设置 / 搜索关键词」里配置名称、简介与关键词。如需关闭收录，把 allow 规则删除或改成 `"action": "disallow"` 即可，其余配置不用动。
+
 ## 进度与历史
 
 本次本地迁移验收已完成，涵盖根工程编译、计算测试、模拟器交互、窄屏布局和本地代码依赖分析。真机不在本次验收范围。详见 [issue #1](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/1)、[验收清单](docs/acceptance.md) 和 [运行证据](docs/evidence/README.md)。
