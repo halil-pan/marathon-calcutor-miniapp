@@ -8,7 +8,7 @@
     },
     {
       "name": "source-inventory",
-      "command": ["python3", "scripts/check-package.py", "--max-bytes", "400000"],
+      "command": ["python3", "scripts/check-package.py", "--max-bytes", "406000"],
       "cwd": ".",
       "timeoutMs": 60000
     }

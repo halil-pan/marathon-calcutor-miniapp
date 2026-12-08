@@ -10,7 +10,11 @@
         <text id="sticky-secondary" class="sticky-value numeric">{{finishArrival || (mode === 'target' ? finishDuration : paceText)}}</text>
       </view>
       <button id="sticky-copy-plan" class="choice sticky-action sticky-copy" hover-class="control-hover" aria-label="{{m.copyPlan}}" bindtap="onCopyPlan">{{m.copy}}</button>
-      <button id="back-to-top" class="choice sticky-action" hover-class="control-hover" aria-label="{{m.backToTop}}" bindtap="onBackToTop">{{m.top}}</button>
+      <button id="back-to-top" class="choice sticky-action" hover-class="control-hover" aria-label="{{m.backToTop}}" bindtap="onBackToTop">
+        <image class="action-icon action-icon-light" src="/assets/kubai-line/arrow-up-light.svg" aria-hidden="true" />
+        <image class="action-icon action-icon-dark" src="/assets/kubai-line/arrow-up-dark.svg" aria-hidden="true" />
+        <text class="sticky-top-label">{{m.top}}</text>
+      </button>
     </view>
   </view>
   <view class="language-row"><button id="language" class="text-button language-button" hover-class="control-hover" bindtap="onLanguageChange">{{m.language}} · {{languageName}}</button></view>
@@ -140,13 +144,21 @@
         <text wx:else>{{m.addStart}}</text>
       </view>
     </picker>
-    <button wx:if="{{startText}}" id="clear-start" class="text-button secondary-button" hover-class="control-hover" bindtap="onClearStart">{{m.clear}}</button>
+    <button wx:if="{{startText}}" id="clear-start" class="text-button secondary-button clear-start" hover-class="control-hover" bindtap="onClearStart">
+      <image class="action-icon action-icon-light" src="/assets/kubai-line/eraser-light.svg" aria-hidden="true" />
+      <image class="action-icon action-icon-dark" src="/assets/kubai-line/eraser-dark.svg" aria-hidden="true" />
+      <text>{{m.clearStart}}</text>
+    </button>
   </view>
 
   <view class="favorites">
     <view class="favorites-heading">
       <text class="section-title">{{m.savedPlans}}</text>
-      <button id="save-favorite" class="choice" disabled="{{!finishDuration}}" hover-class="control-hover" bindtap="onSaveFavorite">{{m.saveCurrent}}</button>
+      <button id="save-favorite" class="choice" disabled="{{!finishDuration}}" hover-class="control-hover" bindtap="onSaveFavorite">
+        <image class="action-icon action-icon-light" src="/assets/kubai-line/bookmark-plus-light.svg" aria-hidden="true" />
+        <image class="action-icon action-icon-dark" src="/assets/kubai-line/bookmark-plus-dark.svg" aria-hidden="true" />
+        <text>{{m.saveCurrent}}</text>
+      </button>
     </view>
     <view wx:for="{{favorites}}" wx:key="updatedAt" class="favorite-row">
       <button class="text-button favorite-name" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onLoadFavorite">{{item.name}}</button>

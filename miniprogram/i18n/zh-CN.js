@@ -33,6 +33,7 @@ module.exports = {
   startTime: '起跑时刻',
   addStart: '＋ 添加起跑时刻',
   clear: '清除',
+  clearStart: '清除起跑时刻',
   averagePace: '平均配速',
   averagePacePerKm: '平均配速 / 公里',
   finishTime: '完赛用时',

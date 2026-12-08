@@ -57,6 +57,7 @@ module.exports = {
   startTime: 'Start time',
   addStart: '＋ Add start time',
   clear: 'Clear',
+  clearStart: 'Clear start time',
   averagePace: 'Avg pace',
   averagePacePerKm: 'Avg pace / km',
   finishTime: 'Finish time',
