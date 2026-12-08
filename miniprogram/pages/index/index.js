@@ -1,4 +1,4 @@
-const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
+const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS, PACE_TOLERANCES } = require('../../utils/pace');
 const { createPlanStorage, snapshotState, distances, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
 const { createPaceImage, drawPaceImage } = require('../../utils/pace-card');
 const albumScope = 'scope.writePhotosAlbum';
@@ -10,6 +10,9 @@ const pacePresets = [270, 300, 330, 360, 390, 420]
   .map(seconds => ({ seconds, label: formatPace(seconds).replace(/^0/, '') }));
 const defaultTargetValue = [4, 0, 0];
 const defaultStartPickerValue = [7, 0, 0];
+const DISTANCE_DEBOUNCE_MS = 180;
+const MAX_KILOMETER_ROWS = 300;
+const SPLIT_BATCH_SIZE = 50;
 const defaultPlan = {
   distanceIndex: 3,
   customDistance: '',
@@ -20,6 +23,11 @@ const defaultPlan = {
   splitSelection: ''
 };
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
+const strategyOptions = [
+  { value: 'even', label: '均匀配速' },
+  { value: 'negative', label: '负分段' },
+  { value: 'positive', label: '正分段' }
+];
 
 function sharePath(query) {
   return `/${pagePath}${query ? '?' + query : ''}`;
@@ -30,7 +38,10 @@ function calculationInput(state) {
     distance: distances[state.distanceIndex] ?? state.customDistance,
     targetValue: state.targetValue,
     paceValue: state.mode === 'pace' ? state.paceValue : undefined,
-    startValue: state.startValue || undefined
+    startValue: state.startValue || undefined,
+    strategy: state.strategy,
+    deltaSeconds: state.deltaValue[0] * 60 + state.deltaValue[1],
+    paceTolerance: state.paceTolerance
   };
 }
 
@@ -68,7 +79,11 @@ function restorePlanPatch(state) {
     customDistanceInitialValue: state.customDistance,
     targetPickerValue: state.targetValue.slice(),
     pacePickerValue: state.paceValue.slice(),
-    startPickerValue: (state.startValue || defaultStartPickerValue).slice()
+    startPickerValue: (state.startValue || defaultStartPickerValue).slice(),
+    strategy: 'even',
+    deltaValue: [0, 0],
+    deltaPickerValue: [0, 0],
+    paceTolerance: 0
   };
 }
 
@@ -79,6 +94,10 @@ Page({
     timeRanges: [range(24), range(60), range(60)],
     favorites: [],
     needsAlbumPermission: false,
+    strategyOptions,
+    deltaRanges: [range(31), range(60)],
+    deltaText: '',
+    strategyError: '',
     targetPresets: [],
     pacePresets,
     selectedTargetSeconds: 0,
@@ -88,6 +107,8 @@ Page({
     startText: '',
     error: '',
     paceText: '',
+    paceTolerances: PACE_TOLERANCES,
+    paceRangeText: '',
     paceInputText: '',
     finishDuration: '',
     finishArrival: '',
@@ -95,6 +116,7 @@ Page({
     finishDistance: '',
     keySplits: false,
     canChooseSplits: false,
+    splitLimitText: '',
     isFullMarathon: false,
     rows: []
   },
@@ -116,11 +138,15 @@ Page({
     wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
   },
   onHide() {
+    if (this._pendingDistance !== undefined) this.updateCalculation();
     this._planStorage.flushLastState();
   },
   onUnload() {
     wx.offAppShow(this._onAppShow);
     this._planStorage.flushLastState();
+    clearTimeout(this._distanceTimer);
+    this._pendingDistance = undefined;
+    this._result = null;
   },
   onDistanceChange(event) {
     const distanceIndex = Number(event.currentTarget.dataset.index);
@@ -133,12 +159,15 @@ Page({
     this.updateCalculation(patch);
   },
   onCustomInput(event) {
-    this.updateCalculation({ customDistance: event.detail.value });
+    this._pendingDistance = event.detail.value;
+    clearTimeout(this._distanceTimer);
+    this._distanceTimer = setTimeout(() => this.updateCalculation(), DISTANCE_DEBOUNCE_MS);
   },
   onModeChange(event) {
     const mode = event.currentTarget.dataset.mode;
     const previousMode = this.data.mode;
     if (mode === previousMode) return;
+    if (this._pendingDistance !== undefined) this.updateCalculation();
     const patch = { mode };
     // Keep the original input when returning from an unedited, rounded conversion.
     if (mode === this._modeSource) {
@@ -163,6 +192,7 @@ Page({
     this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice() });
   },
   onOpenForecast() {
+    if (this._pendingDistance !== undefined) this.updateCalculation();
     const { distance } = calculationInput(this.data);
     const { error } = parseDistance(distance);
     if (error) {
@@ -175,6 +205,13 @@ Page({
         applyTarget: seconds => this.updateCalculation({ targetValue: timeFromSeconds(seconds), mode: 'target' })
       }
     });
+  },
+  onStrategyChange(event) {
+    this.updateCalculation({ strategy: event.currentTarget.dataset.strategy });
+  },
+  onPaceToleranceChange(event) {
+    const paceTolerance = Number(event.currentTarget.dataset.seconds);
+    if (paceTolerance !== this.data.paceTolerance) this.updateCalculation({ paceTolerance });
   },
   onSplitChange(event) {
     this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
@@ -365,6 +402,12 @@ Page({
   },
   dismissKeyboard() { wx.hideKeyboard(); },
   updateCalculation(patch = {}) {
+    clearTimeout(this._distanceTimer);
+    this._distanceTimer = undefined;
+    if (this._pendingDistance !== undefined) {
+      patch = { customDistance: this._pendingDistance, ...patch };
+      this._pendingDistance = undefined;
+    }
     if (patch.targetValue || patch.paceValue || patch.distanceIndex !== undefined || patch.customDistance !== undefined) {
       this._modeSource = undefined;
     }
@@ -373,13 +416,16 @@ Page({
     const presetDistance = distances[state.distanceIndex];
     const distanceKm = Number(input.distance);
     const canChooseSplits = distanceKm > 5;
-    const keySplits = canChooseSplits && (state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10);
+    const requestedKeySplits = state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10;
+    const splitLimited = canChooseSplits && !requestedKeySplits && distanceKm > MAX_KILOMETER_ROWS;
+    const keySplits = canChooseSplits && (requestedKeySplits || splitLimited);
     const targetSeconds = secondsFromTime(state.targetValue);
     const paceSeconds = secondsFromTime(state.paceValue);
     const result = calculate({ ...input, keySplits });
     this._result = result;
     if (result.ok) this._planStorage.queueLastState(state);
     const finish = result.rows[result.rows.length - 1];
+    const firstRows = result.rows.slice(0, SPLIT_BATCH_SIZE);
     this.setData(Object.assign({}, patch, {
       ...(patch.targetValue && { targetPickerValue: state.targetValue.slice() }),
       targetPresets: targetPresets[state.distanceIndex],
@@ -389,16 +435,29 @@ Page({
       targetText: formatDuration(targetSeconds),
       paceInputText: formatDuration(paceSeconds),
       startText: state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '',
+      deltaText: state.deltaValue.map(value => String(value).padStart(2, '0')).join(':'),
+      strategyError: result.strategyError || '',
       error: result.error,
       paceText: result.paceText,
+      paceRangeText: result.paceRangeText || '',
       finishDuration: finish ? finish.time : '',
       finishArrival: finish ? finish.finishTime : '',
       halfwayText: result.halfway ? result.halfway.finishTime || result.halfway.time : '',
       finishDistance: finish ? finish.km : '',
       keySplits,
       canChooseSplits,
+      splitLimitText: splitLimited ? `逐公里超过 ${MAX_KILOMETER_ROWS} 行，已按 5 公里分段显示。` : '',
       isFullMarathon: Boolean(result.halfway),
-      rows: result.rows
-    }));
+      rows: firstRows
+    }), firstRows.length < result.rows.length ? () => this.appendSplitRows(result, firstRows.length) : undefined);
+  },
+  appendSplitRows(result, offset) {
+    if (result !== this._result) return;
+    const patch = {};
+    const end = Math.min(offset + SPLIT_BATCH_SIZE, result.rows.length);
+    for (let index = offset; index < end; index += 1) {
+      patch[`rows[${index}]`] = result.rows[index];
+    }
+    this.setData(patch, end < result.rows.length ? () => this.appendSplitRows(result, end) : undefined);
   }
 });

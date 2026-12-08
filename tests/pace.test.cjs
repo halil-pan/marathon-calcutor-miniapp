@@ -1,7 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
+const { runInNewContext } = require('node:vm');
 const { calculate, formatPace, formatPacePlan, parseDistance } = require('../miniprogram/utils/pace');
 const run = (distance, targetValue, startValue = [8, 0, 0]) => calculate({ distance, targetValue, startValue });
+
+test('zero delta preserves the baseline pace, duration and split counts', () => {
+  const cases = [
+    [5, [0, 24, 11], 290.2, '04:50', '00:24:11', 5, 1],
+    [10, [0, 47, 29], 284.9, '04:45', '00:47:29', 10, 2],
+    [21.0975, [1, 49, 13], 310.6055219812774, '05:11', '01:49:13', 22, 5],
+    [42.195, [4, 0, 0], 341.2726626377533, '05:41', '04:00:00', 43, 10]
+  ];
+  for (const [distance, targetValue, paceSeconds, paceText, time, kilometers, keys] of cases) {
+    for (const keySplits of [false, true]) {
+      const input = { distance, targetValue, keySplits, startValue: [23, 30, 0] };
+      const result = calculate({ ...input, strategy: 'negative', deltaSeconds: 0 });
+      assert.equal(result.paceSeconds, paceSeconds);
+      assert.equal(result.paceText, paceText);
+      assert.equal(result.rows.length, keySplits ? keys : kilometers);
+      assert.equal(result.rows.at(-1).time, time);
+      assert.deepEqual(result.rows, calculate(input).rows);
+    }
+  }
+});
 
 test('5/10 km: exact whole-minute pace, final duration and arrival', () => {
   for (const [distance, target] of [[5, [0, 30, 0]], [10, [1, 0, 0]]]) {
@@ -99,7 +122,8 @@ test('key splits include the full marathon halfway mark and fractional finish', 
   assert.deepEqual(full.rows.map(row => row.km), ['5', '10', '15', '20', '21.0975', '25', '30', '35', '40', '42.195']);
   assert.equal(full.rows[0].time, '00:28:26');
   assert.equal(full.rows[4].time, '02:00:00');
-  assert.deepEqual(full.halfway, full.rows[4]);
+  const { segmentKm, segmentPaceText, outsidePaceRange, ...halfway } = full.rows[4];
+  assert.deepEqual(full.halfway, halfway);
   assert.equal(full.rows.at(-1).time, '04:00:00');
   assert.ok(full.rows.every(row => row.finishTime === ''));
   const half = calculate({ distance: 21.0975, paceValue: [0, 6, 0], keySplits: true });
@@ -117,6 +141,96 @@ test('full marathon halfway preview is stable across split views and midnight', 
   assert.deepEqual(kilometers.halfway, key.halfway);
   assert.equal(kilometers.halfway.time, '02:00:01');
   assert.equal(kilometers.halfway.finishTime, '次日 01:00:01');
+});
+
+test('signed splits change halfway time and keep the finish exact in both split views', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], startValue: [23, 0, 0], deltaSeconds: 120 };
+  for (const [strategy, halfway, arrival, firstKm, afterHalfway] of [
+    ['negative', '02:01:00', '次日 01:01:00', 344, 7565],
+    ['positive', '01:59:00', '次日 00:59:00', 338, 7451]
+  ]) {
+    for (const keySplits of [false, true]) {
+      const r = calculate({ ...input, strategy, keySplits });
+      assert.equal(r.halfway.time, halfway);
+      assert.equal(r.halfway.finishTime, arrival);
+      assert.equal(r.rows.at(-1).time, '04:00:00');
+      assert.equal(r.rows.at(-1).finishTime, '次日 03:00:00');
+      assert.ok(r.rows.every((row, index) => index === 0 || row.elapsedSeconds > r.rows[index - 1].elapsedSeconds));
+      if (!keySplits) {
+        assert.equal(r.rows[0].elapsedSeconds, firstKm);
+        assert.equal(r.rows[21].elapsedSeconds, afterHalfway);
+      }
+    }
+  }
+});
+
+test('split delta accepts whole seconds up to the goal-relative and absolute limits', () => {
+  const input = { distance: 10, targetValue: [1, 0, 0], strategy: 'negative' };
+  for (const deltaSeconds of [-1, 1.5, '120', null, NaN, 361, 3600]) {
+    const r = calculate({ ...input, deltaSeconds });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /0～360 秒/);
+    assert.deepEqual(r.rows, []);
+  }
+  assert.equal(calculate({ ...input, deltaSeconds: 360 }).ok, true);
+  assert.equal(calculate({ ...input, targetValue: [6, 0, 0], deltaSeconds: 1800 }).ok, true);
+  assert.match(calculate({ ...input, targetValue: [6, 0, 0], deltaSeconds: 1801 }).error, /0～1800 秒/);
+  assert.equal(calculate({ ...input, strategy: 'invalid' }).ok, false);
+  const pace = { distance: 10, paceValue: [0, 6, 0] };
+  assert.deepEqual(calculate({ ...pace, strategy: 'negative', deltaSeconds: 120 }), calculate(pace));
+});
+
+test('copy includes selected strategy and both half times, including odd totals', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], strategy: 'negative', deltaSeconds: 120 };
+  const plan = formatPacePlan(input);
+  assert.match(plan, /配速策略 负分段（前半程 02:01:00 \/ 后半程 01:59:00）/);
+  assert.match(plan, /半程 21\.0975 公里  02:01:00/);
+  assert.match(formatPacePlan({ ...input, targetValue: [4, 0, 1], strategy: 'positive' }),
+    /配速策略 正分段（前半程 01:59:01 \/ 后半程 02:01:00）/);
+});
+
+test('segment pace uses unrounded times and reports the actual key split distances', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0] };
+  const key = calculate({ ...input, keySplits: true });
+  assert.deepEqual(key.rows.map(row => row.segmentKm),
+    ['5', '5', '5', '5', '1.0975', '3.9025', '5', '5', '5', '2.195']);
+  assert.ok(key.rows.every(row => row.segmentPaceText === '05:41'));
+  const kilometers = calculate(input);
+  assert.ok(kilometers.rows.every(row => row.segmentPaceText === '05:41'));
+  assert.equal(kilometers.rows.at(-1).segmentKm, '0.195');
+  const negative = calculate({ ...input, strategy: 'negative', deltaSeconds: 120 });
+  assert.equal(negative.rows[20].segmentPaceText, '05:44');
+  assert.equal(negative.rows[21].segmentPaceText, '05:39');
+  assert.equal(negative.rows[22].segmentPaceText, '05:38');
+  const tiny = calculate({ distance: 1.0001, paceValue: [0, 6, 0] }).rows.at(-1);
+  assert.equal(tiny.elapsedSeconds, 360);
+  assert.equal(tiny.segmentPaceText, '06:00');
+});
+
+test('pace tolerance uses inclusive unrounded bounds, recalculates, and can be cleared', () => {
+  const input = { distance: 10, targetValue: [0, 10, 0], strategy: 'negative', deltaSeconds: 50 };
+  const narrow = calculate({ ...input, paceTolerance: 3 });
+  assert.equal(narrow.paceRangeText, '00:57 ~ 01:03');
+  assert.ok(narrow.rows.every(row => row.outsidePaceRange));
+  const wide = calculate({ ...input, paceTolerance: 5 });
+  assert.equal(wide.paceRangeText, '00:55 ~ 01:05');
+  assert.ok(wide.rows.every(row => !row.outsidePaceRange));
+  assert.equal(calculate({ ...input, paceValue: [0, 5, 0], paceTolerance: 10 }).paceRangeText, '04:50 ~ 05:10');
+  assert.equal(calculate({ distance: 42.195, targetValue: [4, 0, 0], paceTolerance: 5 }).paceRangeText, '05:36 ~ 05:46');
+  assert.equal(calculate({ ...input, targetValue: [0, 10, 10], paceTolerance: 5 }).paceRangeText, '00:56 ~ 01:06');
+  assert.equal(calculate({ distance: 1000, targetValue: [0, 0, 1], paceTolerance: 3 }).paceRangeText, '00:00 ~ 00:03');
+  const cleared = calculate(input);
+  assert.equal(cleared.paceRangeText, '');
+  assert.ok(cleared.rows.every(row => !row.outsidePaceRange));
+});
+
+test('copy includes the selected pace range and supports opt-in segment pace text', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0] };
+  const plan = formatPacePlan({ ...input, paceTolerance: 5 });
+  assert.match(plan, /配速区间 05:36 ~ 05:46 \/ 公里/);
+  assert.match(plan, /半程 21\.0975 公里  02:00:00 · 本段 1\.0975 公里，05:41 \/ 公里/);
+  assert.doesNotMatch(formatPacePlan(input), /配速区间|本段/);
+  assert.match(formatPacePlan(input, { includeSegmentPace: true }), /本段 5 公里，05:41/);
 });
 
 test('copied marathon plan uses key splits and includes overnight arrivals when set', () => {
@@ -140,4 +254,114 @@ test('copied short custom plan uses the selected pace and preserves the fraction
   assert.match(plan, /\n1 公里  00:06:00 \/ 00:06:00\n2 公里  00:12:00 \/ 00:12:00\n/);
   assert.match(plan, /终点 2\.5 公里  00:15:00 \/ 00:15:00$/);
   assert.equal(formatPacePlan({ ...input, distance: '2.' }), '');
+});
+
+function loadCalculatorPage() {
+  const file = require.resolve('../miniprogram/pages/index/index.js');
+  const timers = new Map();
+  const viewCallbacks = [];
+  const updates = [];
+  let nextTimer = 0;
+  let definition;
+  runInNewContext(readFileSync(file, 'utf8'), {
+    require: createRequire(file),
+    Page: page => { definition = page; },
+    wx: {
+      getStorageSync() {},
+      setStorageSync() {},
+      onAppShow() {},
+      offAppShow() {}
+    },
+    setTimeout(callback, delay) {
+      assert.equal(delay, 180);
+      timers.set(++nextTimer, callback);
+      return nextTimer;
+    },
+    clearTimeout: id => timers.delete(id)
+  });
+  const page = {
+    ...definition,
+    data: structuredClone(definition.data),
+    setData(patch, callback) {
+      updates.push(patch);
+      for (const [key, value] of Object.entries(patch)) {
+        const row = /^rows\[(\d+)\]$/.exec(key);
+        if (row) this.data.rows[Number(row[1])] = value;
+        else this.data[key] = key === 'rows' ? value.slice() : value;
+      }
+      if (callback) viewCallbacks.push(callback);
+    }
+  };
+  const flushTimers = () => {
+    for (const [id, callback] of timers) {
+      timers.delete(id);
+      callback();
+    }
+  };
+  const flushView = () => {
+    while (viewCallbacks.length) viewCallbacks.shift()();
+  };
+  page.onLoad();
+  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+  page.onSplitChange({ currentTarget: { dataset: { split: 'kilometers' } } });
+  return { page, updates, flushTimers, flushView };
+}
+
+const putDistance = (page, value) => page.onCustomInput({ detail: { value } });
+
+test('long distance input debounces and falls back to existing key rows in batches', () => {
+  const { page, updates, flushTimers, flushView } = loadCalculatorPage();
+  updates.length = 0;
+  for (const value of ['1', '10', '100', '1000']) putDistance(page, value);
+  assert.equal(updates.length, 0);
+  flushTimers();
+  assert.equal(page.data.keySplits, true);
+  assert.match(page.data.splitLimitText, /超过 300 行.*5 公里/);
+  assert.equal(page.data.rows.length, 50);
+  assert.equal(page.data.finishDistance, '1000');
+  assert.equal(page.data.finishDuration, '04:00:00');
+  flushView();
+  const expected = calculate({ distance: 1000, targetValue: [4, 0, 0], startValue: [7, 0, 0], keySplits: true });
+  assert.deepEqual(page.data.rows, expected.rows);
+  assert.deepEqual(updates.map(patch => patch.rows ? patch.rows.length : Object.keys(patch).length), [50, 50, 50, 50]);
+
+  updates.length = 0;
+  page.onTimeColumnChange({ currentTarget: { dataset: { kind: 'target' } }, detail: { column: 0, value: 3 } });
+  assert.deepEqual(Object.keys(updates[0]), ['targetPickerValue']);
+  assert.equal(page.data.finishDuration, '04:00:00');
+
+  putDistance(page, '300');
+  flushTimers();
+  flushView();
+  assert.equal(page.data.keySplits, false);
+  assert.equal(page.data.splitLimitText, '');
+  assert.equal(page.data.rows.length, 300);
+  assert.equal(page.data.rows.at(-1).time, '04:00:00');
+});
+
+test('switching distances, invalid input, and unload discard obsolete input and render callbacks', () => {
+  const { page, updates, flushTimers, flushView } = loadCalculatorPage();
+  putDistance(page, '300');
+  flushTimers();
+  putDistance(page, '300.');
+  flushTimers();
+  flushView();
+  assert.ok(page.data.error);
+  assert.equal(page.data.rows.length, 0);
+
+  putDistance(page, '12.345');
+  page.onDistanceChange({ currentTarget: { dataset: { index: 3 } } });
+  flushTimers();
+  assert.equal(page.data.finishDistance, '42.195');
+  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+  assert.equal(page.data.customDistanceInitialValue, '12.345');
+
+  putDistance(page, '1000');
+  flushTimers();
+  putDistance(page, '990');
+  const beforeUnload = updates.length;
+  page.onUnload();
+  flushTimers();
+  flushView();
+  assert.equal(updates.length, beforeUnload);
 });
