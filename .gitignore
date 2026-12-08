@@ -1,4 +1,5 @@
 node_modules/
+.agents/
 project.private.config.json
 .local/
 .DS_Store
