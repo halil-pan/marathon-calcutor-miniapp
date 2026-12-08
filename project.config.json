@@ -12,8 +12,19 @@
     "urlCheck": true,
     "compileHotReLoad": false,
     "ignoreDevUnusedFiles": false,
-    "ignoreUploadUnusedFiles": false
+    "ignoreUploadUnusedFiles": false,
+    "condition": true
   },
-  "packOptions": { "ignore": [], "include": [] },
-  "editorSetting": { "tabIndent": "insertSpaces", "tabSize": 2 }
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "editorSetting": {
+    "tabIndent": "insertSpaces",
+    "tabSize": 2
+  },
+  "projectArchitecture": "multiPlatform",
+  "simulatorPluginLibVersion": {
+    "wxext14566970e7e9f62": "2.27.3"
+  }
 }
