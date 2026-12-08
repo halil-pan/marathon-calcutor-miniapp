@@ -65,7 +65,7 @@
       </view>
     </picker>
     <view wx:if="{{targetPresets.length}}" class="options target-presets">
-      <button wx:for="{{targetPresets}}" wx:key="seconds" id="target-preset-{{item.seconds}}" class="choice numeric {{selectedTargetSeconds === item.seconds ? 'selected' : ''}}" hover-class="control-hover" data-seconds="{{item.seconds}}" bindtap="onTargetPreset">{{item.label}}</button>
+      <button wx:for="{{targetPresets}}" wx:key="seconds" id="target-preset-{{item.seconds}}" class="choice numeric {{selectedTargetSeconds === item.seconds ? 'selected' : ''}}" hover-class="control-hover" data-kind="target" data-seconds="{{item.seconds}}" bindtap="onTimePreset">{{item.label}}</button>
     </view>
   </view>
   <view wx:else class="field">
@@ -76,7 +76,12 @@
         <view class="picker-action"><text class="meta">调整</text><view class="chevron" aria-hidden="true"></view></view>
       </view>
     </picker>
+    <view class="options pace-presets">
+      <button wx:for="{{pacePresets}}" wx:key="seconds" id="pace-preset-{{item.seconds}}" class="choice numeric {{selectedPaceSeconds === item.seconds ? 'selected' : ''}}" hover-class="control-hover" data-kind="pace" data-seconds="{{item.seconds}}" bindtap="onTimePreset">{{item.label}}</button>
+    </view>
   </view>
+
+  <button id="open-forecast" class="text-button" hover-class="control-hover" bindtap="onOpenForecast">用已有成绩估算</button>
 
   <view class="start-row">
     <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">

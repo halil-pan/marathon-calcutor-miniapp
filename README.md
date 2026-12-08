@@ -12,8 +12,10 @@
 project.config.json       微信开发者工具根工程配置
 miniprogram/              唯一交付源码目录
   app.js / app.json / app.wxss
-  pages/index/            原生页面四件套
+  pages/index/            配速计算首页
+  pages/forecast/         Riegel 成绩估算页
   utils/pace.js           纯 JavaScript 计算模块
+  utils/forecast.js       纯 JavaScript 成绩估算模块
 scripts/                  本地检查和模拟器脚本
 tests/                   Node 内置计算测试
 automation/              可选的微信官方自动化 SDK（仅开发机使用）
@@ -25,15 +27,15 @@ docs/                     计划、待验收清单、运行证据和历史文档
 在仓库根目录执行：
 
 ```sh
-node --test tests/*.test.cjs
-python3 scripts/check-package.py
+node --test tests/
+python3 scripts/check-package.py --max-bytes 400000
 ```
 
 测试只需 Node，不需要 npm 安装；计算模块是小程序与 Node 共用的 CommonJS 源码。Python 脚本统计 `miniprogram/` 源文件的字节和 SHA-256，**不是微信编译包体或服务端包体**；加上 `--max-bytes 400000` 会在源文件总量超出该值时以非零码退出。
 
 ## 汇总验证的检查配置
 
-`scripts/hl-converge-checks.json` 是 hl-converge 汇总验证使用的检查清单：`unit-tests` 跑上面两条 Node 测试文件，`source-inventory` 带 400000 字节的源文件上限；另有四项只能人工确认的检查（开发者工具编译、模拟器交互回归、320×568 与 390 宽无横向溢出、暗色主题可读性）。注册方式：
+`scripts/hl-converge-checks.json` 是 hl-converge 汇总验证使用的检查清单。`unit-tests` 运行整个 `tests/` 目录，`source-inventory` 检查 400000 字节的源文件上限。清单还包含开发者工具编译、模拟器交互、窄屏布局和暗色可读性四项人工确认。
 
 ```sh
 node <hl-converge-integrate 目录>/scripts/hl-converge.mjs config set checks scripts/hl-converge-checks.json
@@ -55,7 +57,8 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 ## 功能与计算规则
 
 - 直接点选 5/10 公里、半马、全马或自定义距离。距离范围为 0.0001～1000 公里，最多 4 位小数。空值或末尾小数点等未完成输入会隐藏结果并显示提示。
-- 「按目标用时」固定目标用时并更新平均配速，常用距离可快捷选目标。「按配速」固定每公里配速并反算完赛用时。两种模式下，点选预设和输入自定义距离使用相同的规则。用时支持 00:00:01～23:59:59。
+- 「按目标用时」固定目标用时并更新平均配速，常用距离可快捷选目标。「按配速」固定每公里配速并反算完赛用时，可快捷选 4:30、5:00、5:30、6:00、6:30 或 7:00。用时支持 00:00:01～23:59:59。
+- 先在首页选目标距离，再进入「用已有成绩估算」。已有成绩可选 5 公里、10 公里、半马或自定义距离。Riegel 公式 `T₂ = T₁ × (D₂ / D₁)^k` 默认使用 1.06，也可选择 1.05 或 1.07。以 10 公里 50:00 为例，默认指数估算半马 01:50:19、全马 03:50:01。点击「用这个目标计算」可将估算用时带回首页。经验公式仅作参考，训练量、天气、赛道爬升和近期状态均会影响实际成绩。
 - 默认全马 42.195 公里，目标 04:00:00，07:00 起跑。首屏突出计算结果，显示平均配速 05:41 / 公里与预计完赛 11:00。可调整或清除起跑时刻，跨午夜的到达时刻标记“次日”。
 - 分段区概览显示起点与终点，全马另显示半程。设置起跑时刻后显示预计到达时刻，清除后显示累计用时。半马和全马默认列出关键分段，也可切换到逐公里。每行从原始输入独立计算并四舍五入到秒。
 - 点击结果区的「复制配速计划」，将距离、平均配速、完赛用时和分段复制成纯文本。超过 10 公里时固定复制关键分段，已填起跑时刻时同时复制各分段的预计到达时刻。

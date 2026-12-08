@@ -1,0 +1,32 @@
+<view class="forecast">
+  <view class="field">
+    <text class="label">已有成绩距离</text>
+    <view class="options">
+      <button wx:for="{{sourceOptions}}" wx:key="*this" id="source-distance-{{index}}" class="choice {{sourceDistanceIndex === index ? 'selected' : ''}}" hover-class="control-hover" data-index="{{index}}" bindtap="onSourceDistanceChange">{{item}}</button>
+    </view>
+    <input wx:if="{{sourceDistanceIndex === 3}}" id="source-distance-custom" class="input" type="digit" value="{{sourceDistanceInitialValue}}" maxlength="9" placeholder="输入自定义距离（公里）" placeholder-class="meta" confirm-type="done" bindinput="onCustomInput" bindconfirm="dismissKeyboard" />
+  </view>
+
+  <view class="field">
+    <text class="label">已有成绩用时</text>
+    <picker id="source-time" mode="multiSelector" range="{{timeRanges}}" value="{{sourceValue || emptyTime}}" bindchange="onTimeChange">
+      <view class="picker-value"><text class="numeric">{{sourceText || '选择用时'}}</text><text class="meta">时 : 分 : 秒</text></view>
+    </picker>
+  </view>
+
+  <view class="field">
+    <text class="label">Riegel 指数</text>
+    <view class="options">
+      <button wx:for="{{exponentOptions}}" wx:key="*this" id="exponent-{{index}}" class="choice numeric {{exponent === item ? 'selected' : ''}}" hover-class="control-hover" data-exponent="{{item}}" bindtap="onExponentChange">{{item}}</button>
+    </view>
+    <text class="meta hint">估算更长的距离时，指数越高，结果越保守。</text>
+  </view>
+
+  <view class="forecast-result">
+    <text class="label">目标距离 <text class="numeric">{{targetDistance}}</text> 公里</text>
+    <text wx:if="{{forecastText}}" id="forecast-time" class="forecast-time numeric">{{forecastText}}</text>
+    <text wx:elif="{{error}}" id="forecast-error" class="error" aria-role="alert">{{error}}</text>
+    <button wx:if="{{forecastText}}" id="apply-forecast" class="choice selected apply" hover-class="control-hover" bindtap="onUseTarget">用这个目标计算</button>
+  </view>
+  <text class="meta hint">经验公式，仅作参考。训练量、天气、赛道爬升和近期状态均会影响实际成绩。</text>
+</view>
