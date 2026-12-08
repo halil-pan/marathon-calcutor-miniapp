@@ -28,6 +28,13 @@
           <text id="finish-arrival" class="result-secondary numeric">{{finishArrival}}</text>
         </view>
       </view>
+      <view class="pace-range">
+        <text class="result-label">配速区间（秒）</text>
+        <view class="options pace-range-options">
+          <button wx:for="{{paceTolerances}}" wx:key="*this" id="pace-tolerance-{{item}}" class="choice numeric {{paceTolerance === item ? 'selected' : ''}}" hover-class="control-hover" data-seconds="{{item}}" bindtap="onPaceToleranceChange">±{{item}}</button>
+        </view>
+        <text wx:if="{{paceRangeText}}" id="pace-range" class="pace-range-value numeric">{{paceRangeText}} / 公里</text>
+      </view>
       <button id="copy-plan" class="choice copy-plan" hover-class="control-hover" bindtap="onCopyPlan">
         <view class="copy-icon" aria-hidden="true"></view>
         <text>复制配速计划</text>
@@ -139,12 +146,17 @@
         </view>
       </view>
     </view>
-    <view class="list-header"><text>距离（公里）</text><text class="elapsed">累计用时</text><text wx:if="{{startText}}" class="finish">到达时刻</text></view>
-    <view wx:for="{{rows}}" wx:key="km" class="list-row {{index === rows.length - 1 ? 'finish-row' : isFullMarathon && item.km === '21.0975' ? 'halfway-row' : ''}}">
+    <view class="list-header {{startText ? 'has-arrival' : ''}}"><text>距离（公里）</text><text class="segment-pace">本段配速</text><text class="elapsed">累计用时</text><text wx:if="{{startText}}" class="finish">到达时刻</text></view>
+    <view wx:for="{{rows}}" wx:key="km" class="list-row {{startText ? 'has-arrival' : ''}} {{index === rows.length - 1 ? 'finish-row' : isFullMarathon && item.km === '21.0975' ? 'halfway-row' : ''}}">
       <view class="split-distance">
         <text class="km numeric">{{item.km}}</text>
         <text wx:if="{{index === rows.length - 1}}" class="split-label">终点</text>
         <text wx:elif="{{isFullMarathon && item.km === '21.0975'}}" class="split-label">半程</text>
+        <text wx:if="{{keySplits}}" class="split-subtext">本段 {{item.segmentKm}} km</text>
+      </view>
+      <view class="segment-pace">
+        <text class="numeric">{{item.segmentPaceText}}</text>
+        <text wx:if="{{item.outsidePaceRange}}" class="split-label">越界</text>
       </view>
       <text class="elapsed numeric">{{item.time}}</text>
       <text wx:if="{{startText}}" class="finish numeric">{{item.finishTime}}</text>

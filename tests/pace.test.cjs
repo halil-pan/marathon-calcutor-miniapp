@@ -119,7 +119,8 @@ test('key splits include the full marathon halfway mark and fractional finish', 
   assert.deepEqual(full.rows.map(row => row.km), ['5', '10', '15', '20', '21.0975', '25', '30', '35', '40', '42.195']);
   assert.equal(full.rows[0].time, '00:28:26');
   assert.equal(full.rows[4].time, '02:00:00');
-  assert.deepEqual(full.halfway, full.rows[4]);
+  const { segmentKm, segmentPaceText, outsidePaceRange, ...halfway } = full.rows[4];
+  assert.deepEqual(full.halfway, halfway);
   assert.equal(full.rows.at(-1).time, '04:00:00');
   assert.ok(full.rows.every(row => row.finishTime === ''));
   const half = calculate({ distance: 21.0975, paceValue: [0, 6, 0], keySplits: true });
@@ -183,6 +184,50 @@ test('copy includes selected strategy and both half times, including odd totals'
   assert.match(plan, /半程 21\.0975 公里  02:01:00/);
   assert.match(formatPacePlan({ ...input, targetValue: [4, 0, 1], strategy: 'positive' }),
     /配速策略 正分段（前半程 01:59:01 \/ 后半程 02:01:00）/);
+});
+
+test('segment pace uses unrounded times and reports the actual key split distances', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0] };
+  const key = calculate({ ...input, keySplits: true });
+  assert.deepEqual(key.rows.map(row => row.segmentKm),
+    ['5', '5', '5', '5', '1.0975', '3.9025', '5', '5', '5', '2.195']);
+  assert.ok(key.rows.every(row => row.segmentPaceText === '05:41'));
+  const kilometers = calculate(input);
+  assert.ok(kilometers.rows.every(row => row.segmentPaceText === '05:41'));
+  assert.equal(kilometers.rows.at(-1).segmentKm, '0.195');
+  const negative = calculate({ ...input, strategy: 'negative', deltaSeconds: 120 });
+  assert.equal(negative.rows[20].segmentPaceText, '05:44');
+  assert.equal(negative.rows[21].segmentPaceText, '05:39');
+  assert.equal(negative.rows[22].segmentPaceText, '05:38');
+  const tiny = calculate({ distance: 1.0001, paceValue: [0, 6, 0] }).rows.at(-1);
+  assert.equal(tiny.elapsedSeconds, 360);
+  assert.equal(tiny.segmentPaceText, '06:00');
+});
+
+test('pace tolerance uses inclusive unrounded bounds, recalculates, and can be cleared', () => {
+  const input = { distance: 10, targetValue: [0, 10, 0], strategy: 'negative', deltaSeconds: 50 };
+  const narrow = calculate({ ...input, paceTolerance: 3 });
+  assert.equal(narrow.paceRangeText, '00:57 ~ 01:03');
+  assert.ok(narrow.rows.every(row => row.outsidePaceRange));
+  const wide = calculate({ ...input, paceTolerance: 5 });
+  assert.equal(wide.paceRangeText, '00:55 ~ 01:05');
+  assert.ok(wide.rows.every(row => !row.outsidePaceRange));
+  assert.equal(calculate({ ...input, paceValue: [0, 5, 0], paceTolerance: 10 }).paceRangeText, '04:50 ~ 05:10');
+  assert.equal(calculate({ distance: 42.195, targetValue: [4, 0, 0], paceTolerance: 5 }).paceRangeText, '05:36 ~ 05:46');
+  assert.equal(calculate({ ...input, targetValue: [0, 10, 10], paceTolerance: 5 }).paceRangeText, '00:56 ~ 01:06');
+  assert.equal(calculate({ distance: 1000, targetValue: [0, 0, 1], paceTolerance: 3 }).paceRangeText, '00:00 ~ 00:03');
+  const cleared = calculate(input);
+  assert.equal(cleared.paceRangeText, '');
+  assert.ok(cleared.rows.every(row => !row.outsidePaceRange));
+});
+
+test('copy includes the selected pace range and supports opt-in segment pace text', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0] };
+  const plan = formatPacePlan({ ...input, paceTolerance: 5 });
+  assert.match(plan, /配速区间 05:36 ~ 05:46 \/ 公里/);
+  assert.match(plan, /半程 21\.0975 公里  02:00:00 · 本段 1\.0975 公里，05:41 \/ 公里/);
+  assert.doesNotMatch(formatPacePlan(input), /配速区间|本段/);
+  assert.match(formatPacePlan(input, { includeSegmentPace: true }), /本段 5 公里，05:41/);
 });
 
 test('copied marathon plan uses key splits and includes overnight arrivals when set', () => {

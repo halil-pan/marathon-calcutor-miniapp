@@ -85,6 +85,21 @@
   overflow-wrap: anywhere;
 }
 .result-arrival .result-secondary { font-size: 39rpx; }
+.pace-range { margin-top: 20rpx; }
+.pace-range-options { margin-top: 8rpx; }
+.pace-range-options .choice {
+  min-width: 58rpx;
+  min-height: 58rpx;
+  border-color: var(--card-rule);
+  background: var(--card-button);
+  color: var(--card-button-ink);
+}
+.pace-range-options .selected {
+  border-color: var(--selected-edge);
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+.pace-range-value { display: block; margin-top: 8rpx; font-size: 24rpx; }
 .result-error {
   min-height: 0;
   padding: 20rpx 26rpx;
@@ -251,18 +266,22 @@
 .route-finish .route-dot { margin-right: 0; background: var(--accent); }
 
 .list-header, .list-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8rpx;
   padding: 14rpx 7rpx;
   border-bottom: 1px solid var(--rule);
   font-size: 23rpx;
 }
+.list-header.has-arrival, .list-row.has-arrival {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, .83fr) minmax(0, .9fr) minmax(0, 1.15fr);
+}
 .list-header { color: var(--muted); font-size: 21rpx; }
-.list-header > text, .split-distance, .elapsed, .finish { flex: 1; min-width: 0; }
-.list-header > .finish, .list-row > .finish { flex: 1.12; }
-.elapsed, .finish { text-align: right; }
+.segment-pace, .elapsed, .finish { text-align: right; }
+.split-subtext { display: block; color: var(--muted); font-size: 19rpx; font-weight: 400; }
 .split-label { color: var(--accent); font-size: 19rpx; margin-left: 6rpx; white-space: nowrap; }
+.segment-pace .split-label { display: block; margin-left: 0; }
 .halfway-row, .finish-row { font-weight: 700; }
 .finish-row { background: var(--finish); }
 .split-note { margin-top: 17rpx; }

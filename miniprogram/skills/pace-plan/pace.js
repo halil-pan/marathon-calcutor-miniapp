@@ -4,6 +4,7 @@ const MAX_DISTANCE_KM = 1000;
 const MAX_TARGET_SECONDS = 86399;
 const MARATHON_UNITS = 421950;
 const STRATEGY_LABELS = { even: '均匀配速', negative: '负分段', positive: '正分段' };
+const PACE_TOLERANCES = [0, 3, 5, 10];
 
 function parseDistance(raw) {
   if (typeof raw !== 'string' && typeof raw !== 'number') return { error: '请输入有效距离' };
@@ -60,7 +61,7 @@ function splitUnits(finish, keySplits) {
 }
 
 function calculate({ distance, targetValue, paceValue, startValue, keySplits = false,
-  strategy = 'even', deltaSeconds = 0 } = {}) {
+  strategy = 'even', deltaSeconds = 0, paceTolerance = 0 } = {}) {
   const parsed = parseDistance(distance);
   const byPace = paceValue !== undefined;
   const inputSeconds = secondsFromTime(byPace ? paceValue : targetValue);
@@ -93,16 +94,17 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
   const halfwayUnits = parsed.units / 2;
   const halfElapsed = Math.round((targetSeconds + signedDelta) / 2);
 
-  function elapsedAt(units) {
-    if (!signedDelta) return inputSeconds * units / inputDistanceUnits;
-    if (units <= halfwayUnits) return (targetSeconds + signedDelta) * units / parsed.units;
+  // All points share the same denominator. Subtract the unrounded numerators
+  // before dividing, so even a very short last segment retains its precision.
+  function elapsedNumeratorAt(units) {
+    if (!signedDelta) return inputSeconds * units;
+    if (units <= halfwayUnits) return (targetSeconds + signedDelta) * units;
     const remaining = (targetSeconds - signedDelta) * (parsed.units - units);
-    return (targetSeconds * parsed.units - remaining) / parsed.units;
+    return targetSeconds * parsed.units - remaining;
   }
 
-  // Calculate each split from the original input before rounding any result.
-  function splitAt(units) {
-    const elapsedSeconds = Math.round(elapsedAt(units));
+  function splitAt(units, elapsedNumerator = elapsedNumeratorAt(units)) {
+    const elapsedSeconds = Math.round(elapsedNumerator / inputDistanceUnits);
     return {
       km: String(units / DISTANCE_SCALE),
       elapsedSeconds,
@@ -110,17 +112,36 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
       finishTime: hasStart ? formatArrival(startSeconds + elapsedSeconds) : ''
     };
   }
-  const rows = splitUnits(parsed.units, keySplits).map(splitAt);
+  const tolerance = PACE_TOLERANCES.includes(paceTolerance) ? paceTolerance : 0;
+  const minPace = Math.max(0, paceSeconds - tolerance);
+  const maxPace = paceSeconds + tolerance;
+  const paceRangeText = tolerance ? `${formatPace(minPace)} ~ ${formatPace(maxPace)}` : '';
+  let previousUnits = 0;
+  let previousNumerator = 0;
+  const rows = splitUnits(parsed.units, keySplits).map(units => {
+    const elapsedNumerator = elapsedNumeratorAt(units);
+    const segmentUnits = units - previousUnits;
+    const segmentPace = (elapsedNumerator - previousNumerator) * DISTANCE_SCALE / (inputDistanceUnits * segmentUnits);
+    previousUnits = units;
+    previousNumerator = elapsedNumerator;
+    return {
+      ...splitAt(units, elapsedNumerator),
+      segmentKm: String(segmentUnits / DISTANCE_SCALE),
+      segmentPaceText: formatPace(segmentPace),
+      outsidePaceRange: Boolean(tolerance && (segmentPace < minPace || segmentPace > maxPace))
+    };
+  });
   const halfway = parsed.units === MARATHON_UNITS ? splitAt(MARATHON_UNITS / 2) : null;
   const pacing = activeStrategy === 'even' ? null : {
     strategyLabel: STRATEGY_LABELS[activeStrategy],
     firstHalfTime: formatDuration(halfElapsed),
     secondHalfTime: formatDuration(targetSeconds - halfElapsed)
   };
-  return { ok: true, error: '', distanceKm, targetSeconds, paceSeconds, paceText: formatPace(paceSeconds), rows, halfway, pacing };
+  return { ok: true, error: '', distanceKm, targetSeconds, paceSeconds, paceText: formatPace(paceSeconds),
+    paceRangeText, rows, halfway, pacing };
 }
 
-function formatPacePlan(input) {
+function formatPacePlan(input, { includeSegmentPace = Boolean(input.paceTolerance) } = {}) {
   const result = calculate({ ...input, keySplits: Number(input.distance) > 10 });
   if (!result.ok) return '';
 
@@ -136,6 +157,7 @@ function formatPacePlan(input) {
     const { strategyLabel, firstHalfTime, secondHalfTime } = result.pacing;
     lines.push(`配速策略 ${strategyLabel}（前半程 ${firstHalfTime} / 后半程 ${secondHalfTime}）`);
   }
+  if (result.paceRangeText) lines.push(`配速区间 ${result.paceRangeText} / 公里`);
   if (hasStart) {
     lines.push(`起跑时刻 ${formatDuration(secondsFromTime(input.startValue))}`, `预计完赛 ${finish.finishTime}`);
   }
@@ -144,10 +166,11 @@ function formatPacePlan(input) {
     const halfway = distanceKm === MARATHON_UNITS / DISTANCE_SCALE && Number(row.km) === distanceKm / 2;
     const point = row === finish ? '终点 ' : (halfway ? '半程 ' : '');
     const arrival = hasStart ? ` / ${row.finishTime}` : '';
-    lines.push(`${point}${row.km} 公里  ${row.time}${arrival}`);
+    const segment = includeSegmentPace ? ` · 本段 ${row.segmentKm} 公里，${row.segmentPaceText} / 公里` : '';
+    lines.push(`${point}${row.km} 公里  ${row.time}${arrival}${segment}`);
   }
   return lines.join('\n');
 }
 
 module.exports = { calculate, parseDistance, secondsFromTime, timeFromSeconds, formatDuration,
-  formatPace, formatPacePlan, MAX_TARGET_SECONDS };
+  formatPace, formatPacePlan, MAX_TARGET_SECONDS, PACE_TOLERANCES };

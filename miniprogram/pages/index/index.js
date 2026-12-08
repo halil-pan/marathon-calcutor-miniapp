@@ -1,4 +1,4 @@
-const { calculate, formatDuration, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
+const { calculate, formatDuration, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS, PACE_TOLERANCES } = require('../../utils/pace');
 const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
 const distances = [5, 10, 21.0975, 42.195];
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
@@ -19,7 +19,8 @@ function calculationInput(state) {
     paceValue: state.mode === 'pace' ? state.paceValue : undefined,
     startValue: state.startValue || undefined,
     strategy: state.strategy,
-    deltaSeconds: state.deltaValue[0] * 60 + state.deltaValue[1]
+    deltaSeconds: state.deltaValue[0] * 60 + state.deltaValue[1],
+    paceTolerance: state.paceTolerance
   };
 }
 
@@ -84,6 +85,9 @@ Page({
     startText: '',
     error: '',
     paceText: '',
+    paceTolerances: PACE_TOLERANCES,
+    paceTolerance: 0,
+    paceRangeText: '',
     paceInputText: '',
     finishDuration: '',
     finishArrival: '',
@@ -131,6 +135,10 @@ Page({
   },
   onStrategyChange(event) {
     this.updateCalculation({ strategy: event.currentTarget.dataset.strategy });
+  },
+  onPaceToleranceChange(event) {
+    const paceTolerance = Number(event.currentTarget.dataset.seconds);
+    if (paceTolerance !== this.data.paceTolerance) this.updateCalculation({ paceTolerance });
   },
   onSplitChange(event) {
     this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
@@ -187,6 +195,7 @@ Page({
       strategyError: result.strategyError || '',
       error: result.error,
       paceText: result.paceText,
+      paceRangeText: result.paceRangeText || '',
       finishDuration: finish ? finish.time : '',
       finishArrival: finish ? finish.finishTime : '',
       halfwayText: result.halfway ? result.halfway.finishTime || result.halfway.time : '',
