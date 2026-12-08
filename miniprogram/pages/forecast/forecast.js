@@ -1,13 +1,18 @@
 const { DEFAULT_EXPONENT, EXPONENTS, forecastTime } = require('../../utils/forecast');
 const { formatDuration, parseDistance, secondsFromTime } = require('../../utils/pace');
+const { messagesFor, createTranslator, distanceLabels, normalizeDistanceInput } = require('../../i18n/index');
 
-const sourceOptions = ['5 公里', '10 公里', '半马', '自定义'];
 const sourceDistances = [5, 10, 21.0975];
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
 
+function languagePatch(locale) {
+  const m = messagesFor(locale);
+  return { locale, m, sourceOptions: [...distanceLabels(m).slice(0, sourceDistances.length), m.custom] };
+}
+
 Page({
   data: {
-    sourceOptions,
+    ...languagePatch('zh-CN'),
     sourceDistanceIndex: 1,
     sourceDistance: '',
     sourceDistanceInitialValue: '',
@@ -23,7 +28,13 @@ Page({
     error: ''
   },
   onLoad({ distance = '' } = {}) {
-    this.updateForecast({ targetDistance: distance });
+    const locale = getApp().languageSettings.getLocale();
+    this.updateForecast({ ...languagePatch(locale), targetDistance: distance });
+  },
+  onShow() {
+    const locale = getApp().languageSettings.getLocale();
+    if (locale !== this.data.locale) this.updateForecast(languagePatch(locale));
+    wx.setNavigationBarTitle({ title: this.data.m.forecastTitle });
   },
   onSourceDistanceChange(event) {
     const sourceDistanceIndex = Number(event.currentTarget.dataset.index);
@@ -35,7 +46,7 @@ Page({
     this.updateForecast(patch);
   },
   onCustomInput(event) {
-    this.updateForecast({ sourceDistance: event.detail.value });
+    this.updateForecast({ sourceDistance: normalizeDistanceInput(event.detail.value) });
   },
   dismissKeyboard() { wx.hideKeyboard(); },
   onTimeChange(event) {
@@ -53,10 +64,11 @@ Page({
   },
   updateForecast(patch) {
     const state = { ...this.data, ...patch };
+    const t = createTranslator(state.locale);
     const sourceDistance = sourceDistances[state.sourceDistanceIndex] ?? state.sourceDistance;
     const { seconds = 0, error = '' } = state.sourceValue
-      ? forecastTime(sourceDistance, state.sourceValue, state.targetDistance, state.exponent)
-      : { error: parseDistance(sourceDistance).error || parseDistance(state.targetDistance).error };
+      ? forecastTime(sourceDistance, state.sourceValue, state.targetDistance, state.exponent, t)
+      : { error: parseDistance(sourceDistance, t).error || parseDistance(state.targetDistance, t).error };
     this.setData({ ...patch, forecastSeconds: seconds, forecastText: seconds ? formatDuration(seconds) : '', error });
   }
 });

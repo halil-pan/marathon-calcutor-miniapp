@@ -9,14 +9,18 @@
   min-width: 0;
   min-height: 80rpx;
   margin: 0;
-  padding: 0 4rpx;
+  padding: 10rpx 4rpx;
   border: 1px solid transparent;
   border-radius: 14rpx;
   background: var(--control);
   color: var(--ink);
   font-size: 24rpx;
-  line-height: 78rpx;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .choice::after { border: 0; }
 .choice.selected {

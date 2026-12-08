@@ -2,9 +2,11 @@ const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, se
   normalizeCheckpointUnits, DISTANCE_SCALE, MAX_CHECKPOINTS, MAX_TARGET_SECONDS, PACE_TOLERANCES } = require('../../utils/pace');
 const { createPlanStorage, snapshotState, distances, splitModes, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
 const { createPaceImage, drawPaceImage } = require('../../utils/pace-card');
+const { createExportAd } = require('../../utils/export-ad');
+const { messagesFor, createTranslator, languageNames, preferences, distanceLabels, normalizeDistanceInput } = require('../../i18n/index');
 const albumScope = 'scope.writePhotosAlbum';
 const pagePath = 'pages/index/index';
-const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
+const exportAdUnitId = 'adunit-dc0ede779dbd8d8c';
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
   .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
 const pacePresets = [270, 300, 330, 360, 390, 420]
@@ -26,11 +28,21 @@ const defaultPlan = {
   checkpointUnits: []
 };
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
-const strategyOptions = [
-  { value: 'even', label: '均匀配速' },
-  { value: 'negative', label: '负分段' },
-  { value: 'positive', label: '正分段' }
-];
+
+function languagePatch(locale) {
+  const m = messagesFor(locale);
+  return {
+    locale,
+    m,
+    languageName: languageNames[locale],
+    distanceOptions: distanceLabels(m),
+    strategyOptions: [
+      { value: 'even', label: m.evenPace },
+      { value: 'negative', label: m.negativeSplit },
+      { value: 'positive', label: m.positiveSplit }
+    ]
+  };
+}
 
 function sharePath(query) {
   return `/${pagePath}${query ? '?' + query : ''}`;
@@ -91,7 +103,7 @@ function restorePlanPatch(state) {
     checkpointUnits: [],
     ...snapshotState(state),
     checkpointDraft: '',
-    checkpointError: '',
+    checkpointErrorKey: '',
     customDistanceInitialValue: state.customDistance,
     targetPickerValue: state.targetValue.slice(),
     pacePickerValue: state.paceValue.slice(),
@@ -105,12 +117,12 @@ function restorePlanPatch(state) {
 
 Page({
   data: {
-    distanceOptions,
+    ...languagePatch('zh-CN'),
     ...restorePlanPatch(defaultPlan),
+    checkpointError: '',
     timeRanges: [range(24), range(60), range(60)],
     favorites: [],
     needsAlbumPermission: false,
-    strategyOptions,
     deltaRanges: [range(31), range(60)],
     deltaText: '',
     strategyError: '',
@@ -140,8 +152,10 @@ Page({
   },
   onLoad(query = {}) {
     this._planStorage = createPlanStorage(wx);
+    const locale = getApp().languageSettings.getLocale();
     const state = pacePlanPatch(query) || this._planStorage.loadLastState() || defaultPlan;
     this.updateCalculation({
+      ...languagePatch(locale),
       ...restorePlanPatch(state),
       favorites: this._planStorage.loadFavorites()
     });
@@ -153,7 +167,26 @@ Page({
     wx.onAppShow(this._onAppShow);
   },
   onShow() {
+    this.refreshLanguage();
+    wx.setNavigationBarTitle({ title: this.data.m.appTitle });
     wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
+  },
+  refreshLanguage() {
+    const locale = getApp().languageSettings.getLocale();
+    if (locale !== this.data.locale) this.updateCalculation(languagePatch(locale));
+  },
+  async onLanguageChange() {
+    const { m } = this.data;
+    try {
+      const { tapIndex } = await wx.showActionSheet({
+        itemList: preferences.map(preference => languageNames[preference] ?? m.followWechat)
+      });
+      getApp().languageSettings.setPreference(preferences[tapIndex]);
+      this.refreshLanguage();
+      wx.setNavigationBarTitle({ title: this.data.m.appTitle });
+    } catch {
+      // Dismissing the sheet leaves the current language selected.
+    }
   },
   onHide() {
     if (this._pendingDistance !== undefined) this.updateCalculation();
@@ -189,11 +222,12 @@ Page({
     clearTimeout(this._distanceTimer);
     this._pendingDistance = undefined;
     this._result = null;
+    this._exportAd?.dispose();
   },
   onDistanceChange(event) {
     const distanceIndex = Number(event.currentTarget.dataset.index);
     if (distanceIndex === this.data.distanceIndex) return;
-    const patch = { distanceIndex, splitSelection: this.data.splitSelection === 'custom' ? 'custom' : '', checkpointError: '' };
+    const patch = { distanceIndex, splitSelection: this.data.splitSelection === 'custom' ? 'custom' : '', checkpointErrorKey: '' };
     if (distanceIndex === distances.length) {
       // Restore the last edit when the field mounts, without writing back on each keypress.
       patch.customDistanceInitialValue = this.data.customDistance;
@@ -201,7 +235,7 @@ Page({
     this.updateCalculation(patch);
   },
   onCustomInput(event) {
-    this._pendingDistance = event.detail.value;
+    this._pendingDistance = normalizeDistanceInput(event.detail.value);
     clearTimeout(this._distanceTimer);
     this._distanceTimer = setTimeout(() => this.updateCalculation(), DISTANCE_DEBOUNCE_MS);
   },
@@ -236,7 +270,7 @@ Page({
   onOpenForecast() {
     if (this._pendingDistance !== undefined) this.updateCalculation();
     const { distance } = calculationInput(this.data);
-    const { error } = parseDistance(distance);
+    const { error } = parseDistance(distance, createTranslator(this.data.locale));
     if (error) {
       wx.showToast({ title: error, icon: 'none' });
       return;
@@ -256,35 +290,36 @@ Page({
     if (paceTolerance !== this.data.paceTolerance) this.updateCalculation({ paceTolerance });
   },
   onSplitChange(event) {
-    this.updateCalculation({ splitSelection: event.currentTarget.dataset.split, checkpointDraft: '', checkpointError: '' });
+    this.updateCalculation({ splitSelection: event.currentTarget.dataset.split, checkpointDraft: '', checkpointErrorKey: '' });
   },
   onCheckpointInput(event) {
-    this.setData({ checkpointDraft: event.detail.value, ...(this.data.checkpointError && { checkpointError: '' }) });
+    this.setData({ checkpointDraft: event.detail.value, ...(this.data.checkpointErrorKey && { checkpointErrorKey: '', checkpointError: '' }) });
   },
   onAddCheckpoint(event) {
-    const raw = event.detail?.value ?? this.data.checkpointDraft;
-    const { units, error } = parseDistance(raw);
+    const raw = normalizeDistanceInput(event.detail?.value ?? this.data.checkpointDraft);
+    const { units, error } = parseDistance(raw, key => key);
     const distance = this.data.distanceIndex === distances.length
       ? this._pendingDistance ?? this.data.customDistance : distances[this.data.distanceIndex];
     const { units: finish } = parseDistance(distance);
     const points = this.data.checkpointUnits;
-    let checkpointError = error;
-    if (!checkpointError) {
-      if (!finish) checkpointError = '请先输入有效的总距离';
-      else if (units > finish) checkpointError = '检查点不能超过总距离';
-      else if (units === finish) checkpointError = '终点已自动添加';
-      else if (points.includes(units)) checkpointError = '检查点已存在';
-      else if (points.length >= MAX_CHECKPOINTS) checkpointError = `最多添加 ${MAX_CHECKPOINTS} 个检查点`;
+    let checkpointErrorKey = error;
+    if (!checkpointErrorKey) {
+      if (!finish) checkpointErrorKey = 'checkpointMissingDistance';
+      else if (units > finish) checkpointErrorKey = 'checkpointOutside';
+      else if (units === finish) checkpointErrorKey = 'checkpointFinish';
+      else if (points.includes(units)) checkpointErrorKey = 'checkpointDuplicate';
+      else if (points.length >= MAX_CHECKPOINTS) checkpointErrorKey = 'checkpointLimit';
     }
-    if (checkpointError) {
-      this.setData({ checkpointError });
+    if (checkpointErrorKey) {
+      const t = createTranslator(this.data.locale);
+      this.setData({ checkpointErrorKey, checkpointError: t(checkpointErrorKey, { max: MAX_CHECKPOINTS }) });
       return;
     }
-    this.updateCalculation({ checkpointUnits: normalizeCheckpointUnits([...points, units]), checkpointDraft: '', checkpointError: '' });
+    this.updateCalculation({ checkpointUnits: normalizeCheckpointUnits([...points, units]), checkpointDraft: '', checkpointErrorKey: '' });
   },
   onRemoveCheckpoint(event) {
     const units = Number(event.currentTarget.dataset.units);
-    this.updateCalculation({ checkpointUnits: this.data.checkpointUnits.filter(point => point !== units), checkpointError: '' });
+    this.updateCalculation({ checkpointUnits: this.data.checkpointUnits.filter(point => point !== units), checkpointErrorKey: '' });
   },
   onTimeColumnChange(event) {
     const kind = event.currentTarget.dataset.kind;
@@ -314,8 +349,9 @@ Page({
   },
   sharePlan() {
     const result = this._result;
-    if (!result?.ok) return { title: '马拉松配速计算器', query: '' };
-    const { distanceIndex, mode, startValue, splitSelection, splitMode, checkpointUnits, finishDuration } = this.data;
+    const { locale, m, distanceOptions, distanceIndex, mode, startValue, splitSelection, splitMode, checkpointUnits, finishDuration } = this.data;
+    if (!result?.ok) return { title: m.appTitle, query: '' };
+    const t = createTranslator(locale);
     const parameters = {
       pacePlan: 1,
       distanceKm: result.distanceKm,
@@ -329,31 +365,32 @@ Page({
       parameters.points = normalizeCheckpointUnits(checkpointUnits, finish).map(units => units.toString(36)).join('.');
     }
     const query = Object.entries(parameters).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
-    const distance = distanceIndex === distances.length ? `${result.distanceKm} 公里` : distanceOptions[distanceIndex];
-    const pace = `${result.paceText} / 公里`;
-    const title = mode === 'pace'
-      ? `${distance} ${pace} → 完赛 ${finishDuration}`
-      : `${distance} ${finishDuration} → 平均配速 ${pace}`;
+    const distance = distanceIndex === distances.length ? t('kmValue', { km: result.distanceKm }) : distanceOptions[distanceIndex];
+    const pace = `${result.paceText} ${m.perKm}`;
+    const title = t(mode === 'pace' ? 'shareByPace' : 'shareByTarget', { distance, pace, time: finishDuration });
     return { title, query };
   },
   onSaveFavorite() {
     if (!this._result.ok) return;
+    const { m, locale, finishDuration } = this.data;
+    const t = createTranslator(locale);
     if (this.data.favorites.length >= MAX_FAVORITES) {
-      wx.showToast({ title: `最多收藏 ${MAX_FAVORITES} 份计划`, icon: 'none' });
+      wx.showToast({ title: t('favoriteLimit', { max: MAX_FAVORITES }), icon: 'none' });
       return;
     }
     const state = snapshotState(this.data);
-    const defaultName = `${this._result.distanceKm} 公里 · ${this.data.finishDuration}`;
+    const defaultName = `${t('kmValue', { km: this._result.distanceKm })} · ${finishDuration}`;
     wx.showModal({
-      title: '收藏配速计划',
+      title: m.favoriteSave,
       editable: true,
       placeholderText: defaultName,
-      confirmText: '收藏',
+      confirmText: m.save,
+      cancelText: m.cancel,
       success: ({ confirm, content }) => {
         if (!confirm) return;
         const name = (content || '').trim() || defaultName;
         if (Array.from(name).length > MAX_NAME_LENGTH) {
-          wx.showToast({ title: `名称最多 ${MAX_NAME_LENGTH} 个字`, icon: 'none' });
+          wx.showToast({ title: t('favoriteNameLimit', { max: MAX_NAME_LENGTH }), icon: 'none' });
           return;
         }
         const favorites = this.data.favorites;
@@ -369,13 +406,15 @@ Page({
     if (favorite) this.updateCalculation(restorePlanPatch(favorite.state));
   },
   onDeleteFavorite(event) {
+    const { m } = this.data;
     const updatedAt = Number(event.currentTarget.dataset.updatedAt);
     const favorite = this.data.favorites.find(item => item.updatedAt === updatedAt);
     if (!favorite) return;
     wx.showModal({
-      title: '删除配速计划',
+      title: m.favoriteDelete,
       content: favorite.name,
-      confirmText: '删除',
+      confirmText: m.remove,
+      cancelText: m.cancel,
       success: ({ confirm }) => {
         if (confirm) this.saveFavorites(this.data.favorites.filter(item => item.updatedAt !== updatedAt));
       }
@@ -383,36 +422,54 @@ Page({
   },
   saveFavorites(favorites) {
     if (this._planStorage.saveFavorites(favorites)) this.setData({ favorites });
-    else wx.showToast({ title: '收藏更新失败，请重试', icon: 'none' });
+    else wx.showToast({ title: this.data.m.favoriteError, icon: 'none' });
   },
   async onExportImage() {
     if (this._exporting) return;
     if (this._pendingDistance !== undefined) this.updateCalculation();
     const result = this._result;
     if (!result?.ok) return;
-    const { startText } = this.data;
+    const { startText, m, locale } = this.data;
+    const t = createTranslator(locale);
     const input = calculationInput(this.data);
     const entrancePath = sharePath(this.sharePlan().query);
     this._exporting = true;
-    let failureMessage = '出图失败，请重试';
+    let failureMessage = m.exportError;
     try {
-      const { tapIndex: format } = await wx.showActionSheet({ itemList: ['配速卡片', '配速手环'] });
+      const { tapIndex: format } = await wx.showActionSheet({ itemList: [m.paceCard, m.paceBand] });
+      if (!this._result) return;
+      this._exportAd ??= createExportAd(wx, exportAdUnitId);
+      if (this._exportAd) {
+        const { confirm } = await wx.showModal({
+          title: m.exportImage,
+          content: m.exportAdPrompt,
+          confirmText: m.watchExportAd,
+          cancelText: m.back
+        });
+        if (!confirm || !this._result) return;
+        const canExport = await this._exportAd.play();
+        if (!this._result) return;
+        if (!canExport) {
+          wx.showToast({ title: m.exportAdIncomplete, icon: 'none' });
+          return;
+        }
+      }
       const kind = format === 0 ? 'card' : 'band';
       // The visible key splits may omit 2 km points. Use the same plan to get full kilometer rows.
       const imageResult = kind === 'band' && !result.customSplits
-        ? calculate({ ...input, checkpointUnits: undefined })
+        ? calculate({ ...input, checkpointUnits: undefined }, t)
         : result;
-      const image = createPaceImage(imageResult, { kind, startText });
+      const image = createPaceImage(imageResult, { kind, startText, t });
       const filePath = await this.exportPaceImage(image);
       const { tapIndex: action } = await wx.showActionSheet({
-        ...(kind === 'band' && { alertText: '每条建议按 25 × 178 毫米打印' }),
-        itemList: ['保存到相册', '转发图片']
+        ...(kind === 'band' && { alertText: m.printBand }),
+        itemList: [m.saveToAlbum, m.shareImage]
       });
       if (action === 0) {
-        failureMessage = '保存失败，请重试';
+        failureMessage = m.saveImageError;
         await this.savePaceImage(filePath);
       } else {
-        failureMessage = '转发失败，请重试';
+        failureMessage = m.shareImageError;
         await wx.showShareImageMenu({ path: filePath, entrancePath, needShowEntrance: true });
       }
     } catch (error) {
@@ -444,6 +501,7 @@ Page({
     });
   },
   async savePaceImage(filePath) {
+    const { m } = this.data;
     try {
       await wx.saveImageToPhotosAlbum({ filePath });
     } catch (error) {
@@ -453,12 +511,12 @@ Page({
 
       this._pendingAlbumImage = filePath;
       this.setData({ needsAlbumPermission: true });
-      wx.showToast({ title: '请开启相册权限后保存', icon: 'none' });
+      wx.showToast({ title: m.allowAlbumFirst, icon: 'none' });
       return;
     }
     this._pendingAlbumImage = null;
     if (this.data.needsAlbumPermission) this.setData({ needsAlbumPermission: false });
-    wx.showToast({ title: '已保存到相册', icon: 'success' });
+    wx.showToast({ title: m.albumSaved, icon: 'success' });
   },
   async onOpenAlbumSetting() {
     const filePath = this._pendingAlbumImage;
@@ -468,20 +526,21 @@ Page({
       // WeChat requires a direct button tap to open settings.
       const { authSetting } = await wx.openSetting();
       if (authSetting?.[albumScope]) await this.savePaceImage(filePath);
-      else wx.showToast({ title: '相册权限未开启', icon: 'none' });
+      else wx.showToast({ title: this.data.m.albumDisabled, icon: 'none' });
     } catch {
-      wx.showToast({ title: '操作失败，请重试', icon: 'none' });
+      wx.showToast({ title: this.data.m.actionError, icon: 'none' });
     } finally {
       this._exporting = false;
     }
   },
   onCopyPlan() {
-    const data = formatPacePlan(calculationInput(this.data));
+    const { locale, m } = this.data;
+    const data = formatPacePlan(calculationInput(this.data), { t: createTranslator(locale) });
     if (!data) return;
     wx.setClipboardData({
       data,
       fail() {
-        wx.showToast({ title: '复制失败，请重试', icon: 'none' });
+        wx.showToast({ title: m.copyError, icon: 'none' });
       }
     });
   },
@@ -497,6 +556,7 @@ Page({
       this._modeSource = undefined;
     }
     const state = Object.assign({}, this.data, patch);
+    const t = createTranslator(state.locale);
     const input = calculationInput(state);
     const presetDistance = distances[state.distanceIndex];
     const distanceKm = Number(input.distance);
@@ -505,7 +565,7 @@ Page({
     const splitMode = splitLimited ? 'key' : requestedSplit;
     const targetSeconds = secondsFromTime(state.targetValue);
     const paceSeconds = secondsFromTime(state.paceValue);
-    const result = calculate({ ...input, keySplits: splitMode === 'key' });
+    const result = calculate({ ...input, keySplits: splitMode === 'key' }, t);
     this._result = result;
     if (result.ok) this._planStorage.queueLastState(state);
     else this._resultBottom = undefined;
@@ -518,13 +578,14 @@ Page({
       targetPresets: targetPresets[state.distanceIndex],
       selectedTargetSeconds: targetSeconds,
       selectedPaceSeconds: paceSeconds,
-      distanceText: presetDistance > 10 ? `${presetDistance} 公里` : '',
+      distanceText: presetDistance > 10 ? t('kmValue', { km: presetDistance }) : '',
       targetText: formatDuration(targetSeconds),
       paceInputText: formatDuration(paceSeconds),
       startText: state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '',
       deltaText: state.deltaValue.map(value => String(value).padStart(2, '0')).join(':'),
       strategyError: result.strategyError || '',
       error: result.error,
+      checkpointError: state.checkpointErrorKey ? t(state.checkpointErrorKey, { max: MAX_CHECKPOINTS }) : '',
       paceText: result.paceText,
       paceRangeText: result.paceRangeText || '',
       finishDuration: finish ? finish.time : '',
@@ -535,7 +596,7 @@ Page({
       keySplits,
       splitMode,
       checkpoints: state.checkpointUnits.map(units => ({ units, km: units / DISTANCE_SCALE, active: units < finishUnits })),
-      splitLimitText: splitLimited ? `逐公里超过 ${MAX_KILOMETER_ROWS} 行，已按 5 公里分段显示。` : '',
+      splitLimitText: splitLimited ? t('splitLimit', { max: MAX_KILOMETER_ROWS }) : '',
       isFullMarathon: Boolean(result.halfway),
       rows: firstRows
     }), result.ok ? () => {

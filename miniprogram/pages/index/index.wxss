@@ -5,6 +5,9 @@
   padding-bottom: calc(36rpx + env(safe-area-inset-bottom));
 }
 
+.language-row { display: flex; justify-content: flex-end; margin: -8rpx 0 8rpx; }
+.language-row .language-button { width: auto; min-height: 44px; font-size: 22rpx; }
+
 .result {
   position: relative;
   overflow: hidden;
@@ -184,7 +187,7 @@
   .sticky-result-content { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
   .sticky-result .sticky-copy { display: flex; }
 }
-.distance-options .choice { flex: 1; min-width: 0; padding: 0 3rpx; font-size: 22rpx; white-space: nowrap; }
+.distance-options .choice { flex: 1; min-width: 0; padding: 8rpx 3rpx; font-size: 22rpx; overflow-wrap: anywhere; }
 .mode-options { gap: 28rpx; border-bottom: 1px solid var(--rule); }
 .mode-options .choice {
   min-height: 72rpx;
@@ -260,7 +263,7 @@
 .start-row { margin: -8rpx 0 24rpx; border-bottom: 1px solid var(--rule); }
 .start-row .text-button { min-height: 74rpx; font-size: 22rpx; }
 .start-time { color: var(--ink); font-weight: 700; }
-.strategy-options .choice { flex: 1; }
+.strategy-options .choice { flex: 1; min-width: 0; padding: 8rpx 6rpx; overflow-wrap: anywhere; }
 .delta-heading { margin-top: 18rpx; }
 .strategy-error { margin-top: 8rpx; color: var(--error-ink); font-size: 22rpx; }
 
@@ -330,7 +333,7 @@
 .route-label, .route-distance, .route-time { display: block; }
 .route-label { font-weight: 700; line-height: 30rpx; }
 .route-distance { color: var(--muted); font-size: 20rpx; }
-.route-time { margin-top: 4rpx; font-size: 27rpx; font-weight: 700; }
+.route-time { margin-top: 4rpx; font-size: 27rpx; font-weight: 700; overflow-wrap: anywhere; }
 .route-dot {
   width: 16rpx;
   height: 16rpx;
@@ -356,6 +359,10 @@
   grid-template-columns: minmax(0, 1.12fr) minmax(0, .83fr) minmax(0, .9fr) minmax(0, 1.15fr);
 }
 .list-header { color: var(--muted); font-size: 21rpx; }
+.list-header text { overflow-wrap: anywhere; }
+.locale-en .split-label { display: block; margin-left: 0; }
+.locale-en .finish { white-space: nowrap; font-size: 20rpx; }
+.locale-en .route-time { font-size: 24rpx; }
 .with-sticky-result .list-header {
   position: sticky;
   z-index: 2;

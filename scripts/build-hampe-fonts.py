@@ -25,7 +25,10 @@ def verified_bytes(file, entry):
 
 def make_face(asset_directory, entry, family, style, text):
     font = TTFont(BytesIO(verified_bytes(asset_directory / "exports" / entry["file"], entry)))
-    engine = subset.Subsetter()
+    options = subset.Options()
+    # Keep the multilingual Sans subset within the package budget.
+    options.hinting = family == "Mono"
+    engine = subset.Subsetter(options=options)
     engine.populate(text=text)
     engine.subset(font)
     name = f"Hampe Mini {family}"
@@ -50,7 +53,7 @@ def main():
     entries = {entry["file"]: entry for entry in manifest["fonts"]}
     ui = ''.join(
         file.read_text()
-        for folder in ("pages", "utils")
+        for folder in ("pages", "utils", "i18n")
         for file in (ROOT / folder).rglob("*")
         if file.suffix in (".wxml", ".js")
     )

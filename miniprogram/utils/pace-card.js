@@ -1,3 +1,7 @@
+const { createTranslator } = require('../i18n/index');
+
+const defaultText = createTranslator('zh-CN');
+
 // Keep the card within the canvas limit, including 1000 km routes.
 const MAX_ROWS_PER_COLUMN = 40;
 const BAND_WIDTH = 200; // 25 mm at 8 pixels per millimeter
@@ -41,7 +45,7 @@ function createLayout(width, height, pad) {
   };
 }
 
-function createCard(result, rows, finish, startText) {
+function createCard(result, rows, finish, startText, t) {
   const hasStart = Boolean(finish.finishTime);
   const columns = Math.max(rows.length > 8 ? 2 : 1, Math.ceil(rows.length / MAX_ROWS_PER_COLUMN));
   const rowsPerColumn = Math.ceil(rows.length / columns);
@@ -58,12 +62,12 @@ function createCard(result, rows, finish, startText) {
   rect(0, 0, width, height, '#ffffff');
   rect(0, 0, width, tableTop - 34, tint);
   rect(0, 0, width, 6, accent);
-  label('配速卡片', pad, 38, { color: accent, size: 20, bold: true });
-  label(`${result.distanceKm} 公里`, pad, 81, { size: 38, bold: true });
+  label(t('paceCard'), pad, 38, { color: accent, size: 20, bold: true });
+  label(t('kmValue', { km: result.distanceKm }), pad, 81, { size: 38, bold: true });
   const metrics = [
-    ['平均配速', `${result.paceText} / 公里`], ['完赛用时', finish.time]
+    [t('averagePace'), `${result.paceText} ${t('perKm')}`], [t('finishTime'), finish.time]
   ];
-  if (hasStart) metrics.push(['起跑时刻', startText], ['预计完赛', finish.finishTime]);
+  if (hasStart) metrics.push([t('startTime'), startText], [t('estimatedFinish'), finish.finishTime]);
   const metricWidth = (width - 2 * pad - gap) / 2;
   for (const [index, [title, value]] of metrics.entries()) {
     const x = pad + (index % 2) * (metricWidth + gap);
@@ -71,8 +75,8 @@ function createCard(result, rows, finish, startText) {
     label(title, x, y, { color: muted, size: 17, maxWidth: metricWidth });
     label(value, x, y + 29, { size: index < 2 ? 30 : 25, bold: true, maxWidth: metricWidth });
   }
-  const splitTitle = result.customSplits ? '自定义检查点' : result.distanceKm > 10 ? '关键分段' : '分段';
-  label(splitTitle, pad, tableTop - 14, { bold: true });
+  const splitKey = result.customSplits ? 'customCheckpoints' : result.distanceKm > 10 ? 'keySplits' : 'imageSplits';
+  label(t(splitKey), pad, tableTop - 14, { bold: true });
 
   for (let column = 0; column < columns; column++) {
     const x = pad + column * (columnWidth + gap);
@@ -84,12 +88,12 @@ function createCard(result, rows, finish, startText) {
     const elapsedWidth = columnWidth * (hasStart ? 0.29 : 0.56);
     const arrivalWidth = columnWidth * 0.37;
     rect(x, tableTop, columnWidth, headerHeight, tint);
-    label('公里', left, tableTop + headerHeight / 2, { color: muted, size: 16, maxWidth: kmWidth });
-    label('累计用时', elapsedX, tableTop + headerHeight / 2, {
+    label(t('km'), left, tableTop + headerHeight / 2, { color: muted, size: 16, maxWidth: kmWidth });
+    label(t('elapsed'), elapsedX, tableTop + headerHeight / 2, {
       color: muted, size: 16, align: elapsedAlign, maxWidth: elapsedWidth
     });
     if (hasStart) {
-      label('到达时刻', right, tableTop + headerHeight / 2, {
+      label(t('arrival'), right, tableTop + headerHeight / 2, {
         color: muted, size: 16, align: 'right', maxWidth: arrivalWidth
       });
     }
@@ -116,12 +120,12 @@ function bandTime(time) {
   return time.replace(/^0/, '');
 }
 
-function createBand(result, rows, finish) {
+function createBand(result, rows, finish, t) {
   const stripCount = Math.ceil(rows.length / BAND_ROWS_PER_STRIP);
   const width = stripCount * BAND_WIDTH + (stripCount - 1) * BAND_GAP;
   const pad = 12;
   const { image, rect, label } = createLayout(width, BAND_HEIGHT, pad);
-  const title = result.halfway ? '全马配速计划' : `${result.distanceKm} km 配速计划`;
+  const title = result.halfway ? t('bandMarathon') : t('bandDistance', { km: result.distanceKm });
   rect(0, 0, width, BAND_HEIGHT, '#ffffff');
 
   for (let index = 0; index < stripCount; index++) {
@@ -139,16 +143,18 @@ function createBand(result, rows, finish) {
     rect(x, BAND_LEAD_IN, BAND_WIDTH, 215 - BAND_LEAD_IN, bandBlue);
     label(heading, center, 96, { ...summary, size: 19 });
     label(bandTime(finish.time), center, 143, { ...summary, size: 34, bold: true, family: 'monospace' });
-    label(`均配 ${result.paceText} / km`, center, 184, { ...summary, size: 20 });
+    label(t('bandPace', { pace: result.paceText }), center, 184, { ...summary, size: 20 });
     rect(x, 215, BAND_WIDTH, BAND_TABLE_TOP - 215, bandTint);
-    label('公里', left, 234, { size: 19, maxWidth: 62 });
-    label('累计用时', right, 234, { size: 19, align: 'right', maxWidth: 112 });
+    label(t('km'), left, 234, { size: 19, maxWidth: 62 });
+    label(t('elapsed'), right, 234, { size: 19, align: 'right', maxWidth: 112 });
 
     for (const [rowIndex, row] of stripRows.entries()) {
       const top = BAND_TABLE_TOP + rowIndex * rowHeight;
       const y = top + rowHeight / 2;
-      const point = row === finish ? '终点' : row.km === result.halfway?.km ? '半程' : row.km;
-      const highlight = point === '半程' || point === '终点';
+      const isFinish = row === finish;
+      const isHalfway = row.km === result.halfway?.km;
+      const highlight = isFinish || isHalfway;
+      const point = isFinish ? t('finish') : isHalfway ? t('halfway') : row.km;
       if (highlight || rowIndex % 2 === 0) rect(x, top, BAND_WIDTH, rowHeight, highlight ? bandTint : '#f2f5f8');
       label(point, left, y, { size: point.length > 5 ? 17 : 23, bold: highlight, maxWidth: 62 });
       label(bandTime(row.time), right, y, { size: 26, bold: true, family: 'monospace', align: 'right', maxWidth: 112 });
@@ -165,12 +171,12 @@ function createBand(result, rows, finish) {
   return image;
 }
 
-function createPaceImage(result, { kind, startText = '' }) {
+function createPaceImage(result, { kind, startText = '', t = defaultText }) {
   if (!result?.ok || !result.rows.length) return null;
   const finish = result.rows[result.rows.length - 1];
-  if (kind === 'card') return createCard(result, imageRows(result), finish, startText);
+  if (kind === 'card') return createCard(result, imageRows(result), finish, startText, t);
   const interval = result.distanceKm <= 42.195 ? 2 : 5;
-  return createBand(result, imageRows(result, interval), finish);
+  return createBand(result, imageRows(result, interval), finish, t);
 }
 
 function drawPaceImage(canvas, image) {

@@ -12,6 +12,7 @@
 project.config.json       微信开发者工具根工程配置
 miniprogram/              唯一交付源码目录
   app.js / app.json / app.wxss
+  i18n/                  简体中文、英语词条与语言偏好
   pages/index/            配速计算首页
   pages/forecast/         Riegel 成绩估算页
   utils/pace.js           纯 JavaScript 计算模块
@@ -75,6 +76,12 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 - 点击「生成图片」，选择配速卡片或配速手环后，可保存到相册或转发。选择「自定义检查点」时，两种图片都保留当前检查点和终点。其他模式下，超过 10 公里的配速卡片导出关键分段。
 - 配速手环是窄长表格，顶部显示完赛用时和平均配速，每行显示公里点和累计用时。10 公里内默认每公里一行，超过 10 公里至全马按每 2 公里一行，更长距离按每 5 公里一行。全马另标半程，超长路线会在一张图里排入多条带编号的手环。每条可按宽 25 毫米、长 178 毫米等比打印，适配约 17 厘米腕围，末端含 8 毫米粘贴留白。预计到达时刻可在配速卡片中查看。
 - 页面跟随微信日夜主题，随包加载 Hampe Sans 和 Hampe Mono 字体子集。更新页面文案后可用 FontTools 运行 `python3 scripts/build-hampe-fonts.py <Hachure 的 assets/fonts/hampe 目录>` 重新生成子集。字体授权位于 [miniprogram/assets/hampe](miniprogram/assets/hampe/)。
+
+## 界面语言
+
+首页上方「语言 / Language」可选择跟随微信、简体中文或 English，手动选择会保存在本机。跟随微信时，中文环境显示简体中文，其余语言环境显示英语。首页、成绩估算、校验提示、复制文本、分享标题、配速卡片和配速手环使用当前语言。分享链接携带计划参数，打开后按接收方的语言显示。自定义距离和检查点接受小数点或小数逗号，距离单位为公里。
+
+页面词条集中在 `miniprogram/i18n/`。配速计算的中文默认词条在 `miniprogram/utils/pace.js` 中，微信 AI 独立分包也复用该文件。添加词条时，两个语言版本的参数名须一致。
 
 ## 微信 AI 开发模式
 
