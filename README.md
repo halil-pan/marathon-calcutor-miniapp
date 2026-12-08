@@ -29,7 +29,16 @@ node --test tests/*.test.cjs
 python3 scripts/check-package.py
 ```
 
-测试只需 Node，不需要 npm 安装；计算模块是小程序与 Node 共用的 CommonJS 源码。Python 脚本统计 `miniprogram/` 源文件的字节和 SHA-256，**不是微信编译包体或服务端包体**。
+测试只需 Node，不需要 npm 安装；计算模块是小程序与 Node 共用的 CommonJS 源码。Python 脚本统计 `miniprogram/` 源文件的字节和 SHA-256，**不是微信编译包体或服务端包体**；加上 `--max-bytes 400000` 会在源文件总量超出该值时以非零码退出。
+
+## 汇总验证的检查配置
+
+`scripts/hl-converge-checks.json` 是 hl-converge 汇总验证使用的检查清单：`unit-tests` 跑上面两条 Node 测试文件，`source-inventory` 带 400000 字节的源文件上限；另有四项只能人工确认的检查（开发者工具编译、模拟器交互回归、320×568 与 390 宽无横向溢出、暗色主题可读性）。注册方式：
+
+```sh
+node <hl-converge-integrate 目录>/scripts/hl-converge.mjs config set checks scripts/hl-converge-checks.json
+node <hl-converge-integrate 目录>/scripts/hl-converge.mjs config set default-target main
+```
 
 ## 可选模拟器自动化
 
