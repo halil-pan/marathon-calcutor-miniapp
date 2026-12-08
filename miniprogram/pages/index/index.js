@@ -1,5 +1,6 @@
-const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS, PACE_TOLERANCES } = require('../../utils/pace');
-const { createPlanStorage, snapshotState, distances, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
+const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds,
+  normalizeCheckpointUnits, DISTANCE_SCALE, MAX_CHECKPOINTS, MAX_TARGET_SECONDS, PACE_TOLERANCES } = require('../../utils/pace');
+const { createPlanStorage, snapshotState, distances, splitModes, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
 const { createPaceImage, drawPaceImage } = require('../../utils/pace-card');
 const albumScope = 'scope.writePhotosAlbum';
 const pagePath = 'pages/index/index';
@@ -13,6 +14,7 @@ const defaultStartPickerValue = [7, 0, 0];
 const DISTANCE_DEBOUNCE_MS = 180;
 const MAX_KILOMETER_ROWS = 300;
 const SPLIT_BATCH_SIZE = 50;
+const MAX_CHECKPOINT_QUERY_LENGTH = MAX_CHECKPOINTS * 6 - 1;
 const defaultPlan = {
   distanceIndex: 3,
   customDistance: '',
@@ -20,7 +22,8 @@ const defaultPlan = {
   targetValue: defaultTargetValue,
   paceValue: [0, 6, 0],
   startValue: defaultStartPickerValue,
-  splitSelection: ''
+  splitSelection: '',
+  checkpointUnits: []
 };
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
 const strategyOptions = [
@@ -41,7 +44,8 @@ function calculationInput(state) {
     startValue: state.startValue || undefined,
     strategy: state.strategy,
     deltaSeconds: state.deltaValue[0] * 60 + state.deltaValue[1],
-    paceTolerance: state.paceTolerance
+    paceTolerance: state.paceTolerance,
+    checkpointUnits: state.splitSelection === 'custom' ? state.checkpointUnits : undefined
   };
 }
 
@@ -51,13 +55,21 @@ function secondsFromQuery(value) {
   return seconds <= MAX_TARGET_SECONDS ? seconds : null;
 }
 
+function checkpointsFromQuery(value, finish) {
+  if (typeof value !== 'string' || value.length > MAX_CHECKPOINT_QUERY_LENGTH ||
+      !/^[0-9a-z]{1,5}(?:\.[0-9a-z]{1,5})*$/.test(value)) return [];
+  const points = value.split('.');
+  if (points.length > MAX_CHECKPOINTS) return [];
+  return normalizeCheckpointUnits(points.map(point => parseInt(point, 36)), finish);
+}
+
 function pacePlanPatch(query) {
   if (query.pacePlan !== '1') return null;
   const { distanceKm, mode, split } = query;
+  const { units } = parseDistance(distanceKm);
   const seconds = secondsFromQuery(query.seconds);
   const startSeconds = query.startSeconds === undefined ? null : secondsFromQuery(query.startSeconds);
-  if (parseDistance(distanceKm).error || !seconds || !['target', 'pace'].includes(mode) ||
-      !['key', 'kilometers'].includes(split) ||
+  if (!units || !seconds || !['target', 'pace'].includes(mode) || !splitModes.includes(split) ||
       (query.startSeconds !== undefined && startSeconds === null)) return null;
 
   const distanceIndex = distances.indexOf(Number(distanceKm));
@@ -69,13 +81,17 @@ function pacePlanPatch(query) {
     mode,
     [`${mode}Value`]: timeFromSeconds(seconds),
     startValue: startSeconds === null ? null : timeFromSeconds(startSeconds),
-    splitSelection: split
+    splitSelection: split,
+    checkpointUnits: split === 'custom' ? checkpointsFromQuery(query.points, units) : []
   };
 }
 
 function restorePlanPatch(state) {
   return {
+    checkpointUnits: [],
     ...snapshotState(state),
+    checkpointDraft: '',
+    checkpointError: '',
     customDistanceInitialValue: state.customDistance,
     targetPickerValue: state.targetValue.slice(),
     pacePickerValue: state.paceValue.slice(),
@@ -112,10 +128,12 @@ Page({
     paceInputText: '',
     finishDuration: '',
     finishArrival: '',
+    showStickyResult: false,
     halfwayText: '',
     finishDistance: '',
     keySplits: false,
-    canChooseSplits: false,
+    splitMode: '',
+    checkpoints: [],
     splitLimitText: '',
     isFullMarathon: false,
     rows: []
@@ -141,6 +159,30 @@ Page({
     if (this._pendingDistance !== undefined) this.updateCalculation();
     this._planStorage.flushLastState();
   },
+  onPageScroll({ scrollTop }) {
+    this.updateStickyResult(scrollTop);
+  },
+  onResize() {
+    this.measureResultBottom(this._result);
+  },
+  onBackToTop() {
+    wx.pageScrollTo({ scrollTop: 0, duration: 300 });
+  },
+  updateStickyResult(scrollTop) {
+    const showStickyResult = Boolean(this._result?.ok && scrollTop >= this._resultBottom);
+    if (showStickyResult !== this.data.showStickyResult) this.setData({ showStickyResult });
+  },
+  measureResultBottom(result) {
+    if (!result?.ok || result !== this._result) return;
+    const query = this.createSelectorQuery();
+    query.select('#result-card').boundingClientRect();
+    query.selectViewport().scrollOffset();
+    query.exec(([card, viewport]) => {
+      if (!card || !viewport || result !== this._result) return;
+      this._resultBottom = card.bottom + viewport.scrollTop;
+      this.updateStickyResult(viewport.scrollTop);
+    });
+  },
   onUnload() {
     wx.offAppShow(this._onAppShow);
     this._planStorage.flushLastState();
@@ -151,7 +193,7 @@ Page({
   onDistanceChange(event) {
     const distanceIndex = Number(event.currentTarget.dataset.index);
     if (distanceIndex === this.data.distanceIndex) return;
-    const patch = { distanceIndex, splitSelection: '' };
+    const patch = { distanceIndex, splitSelection: this.data.splitSelection === 'custom' ? 'custom' : '', checkpointError: '' };
     if (distanceIndex === distances.length) {
       // Restore the last edit when the field mounts, without writing back on each keypress.
       patch.customDistanceInitialValue = this.data.customDistance;
@@ -214,7 +256,35 @@ Page({
     if (paceTolerance !== this.data.paceTolerance) this.updateCalculation({ paceTolerance });
   },
   onSplitChange(event) {
-    this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
+    this.updateCalculation({ splitSelection: event.currentTarget.dataset.split, checkpointDraft: '', checkpointError: '' });
+  },
+  onCheckpointInput(event) {
+    this.setData({ checkpointDraft: event.detail.value, ...(this.data.checkpointError && { checkpointError: '' }) });
+  },
+  onAddCheckpoint(event) {
+    const raw = event.detail?.value ?? this.data.checkpointDraft;
+    const { units, error } = parseDistance(raw);
+    const distance = this.data.distanceIndex === distances.length
+      ? this._pendingDistance ?? this.data.customDistance : distances[this.data.distanceIndex];
+    const { units: finish } = parseDistance(distance);
+    const points = this.data.checkpointUnits;
+    let checkpointError = error;
+    if (!checkpointError) {
+      if (!finish) checkpointError = '请先输入有效的总距离';
+      else if (units > finish) checkpointError = '检查点不能超过总距离';
+      else if (units === finish) checkpointError = '终点已自动添加';
+      else if (points.includes(units)) checkpointError = '检查点已存在';
+      else if (points.length >= MAX_CHECKPOINTS) checkpointError = `最多添加 ${MAX_CHECKPOINTS} 个检查点`;
+    }
+    if (checkpointError) {
+      this.setData({ checkpointError });
+      return;
+    }
+    this.updateCalculation({ checkpointUnits: normalizeCheckpointUnits([...points, units]), checkpointDraft: '', checkpointError: '' });
+  },
+  onRemoveCheckpoint(event) {
+    const units = Number(event.currentTarget.dataset.units);
+    this.updateCalculation({ checkpointUnits: this.data.checkpointUnits.filter(point => point !== units), checkpointError: '' });
   },
   onTimeColumnChange(event) {
     const kind = event.currentTarget.dataset.kind;
@@ -245,15 +315,19 @@ Page({
   sharePlan() {
     const result = this._result;
     if (!result?.ok) return { title: '马拉松配速计算器', query: '' };
-    const { distanceIndex, mode, startValue, splitSelection, keySplits, finishDuration } = this.data;
+    const { distanceIndex, mode, startValue, splitSelection, splitMode, checkpointUnits, finishDuration } = this.data;
     const parameters = {
       pacePlan: 1,
       distanceKm: result.distanceKm,
       mode,
       seconds: secondsFromTime(this.data[`${mode}Value`]),
-      split: splitSelection || (keySplits ? 'key' : 'kilometers')
+      split: splitSelection || splitMode
     };
     if (startValue) parameters.startSeconds = secondsFromTime(startValue);
+    if (result.customSplits) {
+      const { units: finish } = parseDistance(result.distanceKm);
+      parameters.points = normalizeCheckpointUnits(checkpointUnits, finish).map(units => units.toString(36)).join('.');
+    }
     const query = Object.entries(parameters).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
     const distance = distanceIndex === distances.length ? `${result.distanceKm} 公里` : distanceOptions[distanceIndex];
     const pace = `${result.paceText} / 公里`;
@@ -316,11 +390,14 @@ Page({
     if (!result?.ok || this._exporting) return;
     const { startText } = this.data;
     const entrancePath = sharePath(this.sharePlan().query);
+    const imageResult = this.data.splitMode === 'custom'
+      ? calculate({ ...calculationInput(this.data), checkpointUnits: undefined, keySplits: result.distanceKm > 10 })
+      : result;
     this._exporting = true;
     let failureMessage = '出图失败，请重试';
     try {
       const { tapIndex: format } = await wx.showActionSheet({ itemList: ['配速卡片', '配速手环'] });
-      const image = createPaceImage(result, { kind: format === 0 ? 'card' : 'band', startText });
+      const image = createPaceImage(imageResult, { kind: format === 0 ? 'card' : 'band', startText });
       const filePath = await this.exportPaceImage(image);
       const { tapIndex: action } = await wx.showActionSheet({ itemList: ['保存到相册', '转发图片'] });
       if (action === 0) {
@@ -415,15 +492,17 @@ Page({
     const input = calculationInput(state);
     const presetDistance = distances[state.distanceIndex];
     const distanceKm = Number(input.distance);
-    const canChooseSplits = distanceKm > 5;
-    const requestedKeySplits = state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10;
-    const splitLimited = canChooseSplits && !requestedKeySplits && distanceKm > MAX_KILOMETER_ROWS;
-    const keySplits = canChooseSplits && (requestedKeySplits || splitLimited);
+    const requestedSplit = state.splitSelection || (distanceKm > 10 ? 'key' : 'kilometers');
+    const splitLimited = requestedSplit === 'kilometers' && distanceKm > MAX_KILOMETER_ROWS;
+    const splitMode = splitLimited ? 'key' : requestedSplit;
     const targetSeconds = secondsFromTime(state.targetValue);
     const paceSeconds = secondsFromTime(state.paceValue);
-    const result = calculate({ ...input, keySplits });
+    const result = calculate({ ...input, keySplits: splitMode === 'key' });
     this._result = result;
     if (result.ok) this._planStorage.queueLastState(state);
+    else this._resultBottom = undefined;
+    const keySplits = splitMode === 'key' || (splitMode === 'custom' && !result.customSplits);
+    const { units: finishUnits } = parseDistance(input.distance);
     const finish = result.rows[result.rows.length - 1];
     const firstRows = result.rows.slice(0, SPLIT_BATCH_SIZE);
     this.setData(Object.assign({}, patch, {
@@ -442,14 +521,19 @@ Page({
       paceRangeText: result.paceRangeText || '',
       finishDuration: finish ? finish.time : '',
       finishArrival: finish ? finish.finishTime : '',
+      ...(!result.ok && { showStickyResult: false }),
       halfwayText: result.halfway ? result.halfway.finishTime || result.halfway.time : '',
       finishDistance: finish ? finish.km : '',
       keySplits,
-      canChooseSplits,
+      splitMode,
+      checkpoints: state.checkpointUnits.map(units => ({ units, km: units / DISTANCE_SCALE, active: units < finishUnits })),
       splitLimitText: splitLimited ? `逐公里超过 ${MAX_KILOMETER_ROWS} 行，已按 5 公里分段显示。` : '',
       isFullMarathon: Boolean(result.halfway),
       rows: firstRows
-    }), firstRows.length < result.rows.length ? () => this.appendSplitRows(result, firstRows.length) : undefined);
+    }), result.ok ? () => {
+      this.measureResultBottom(result);
+      if (firstRows.length < result.rows.length) this.appendSplitRows(result, firstRows.length);
+    } : undefined);
   },
   appendSplitRows(result, offset) {
     if (result !== this._result) return;

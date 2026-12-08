@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const { runInNewContext } = require('node:vm');
 const { calculate, formatPace, formatPacePlan, parseDistance } = require('../miniprogram/utils/pace');
+const { createPlanStorage } = require('../miniprogram/utils/storage');
 const run = (distance, targetValue, startValue = [8, 0, 0]) => calculate({ distance, targetValue, startValue });
 
 test('zero delta preserves the baseline pace, duration and split counts', () => {
@@ -143,6 +144,38 @@ test('full marathon halfway preview is stable across split views and midnight', 
   assert.equal(kilometers.halfway.finishTime, '次日 01:00:01');
 });
 
+test('custom checkpoints are sorted by units and use the same cumulative clock in every view', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], startValue: [23, 0, 0], strategy: 'negative', deltaSeconds: 120 };
+  const kilometers = calculate(input).rows;
+  const custom = calculate({ ...input, checkpointUnits: [350000, 75000, 300000, 75000, 0, -1, 421950, 421951, 12.5] });
+  assert.deepEqual(custom.rows.map(row => row.km), ['7.5', '30', '35', '42.195']);
+  const cumulative = ({ elapsedSeconds, time, finishTime }) => [elapsedSeconds, time, finishTime];
+  for (const point of custom.rows.slice(1)) {
+    assert.deepEqual(cumulative(point), cumulative(kilometers.find(row => row.km === point.km)));
+  }
+  // 7.5 km is not a whole-kilometer row. It uses the same first-half pace as km 7 and 8.
+  const halfwayBetween = Math.round((kilometers[6].elapsedSeconds + kilometers[7].elapsedSeconds) / 2);
+  assert.equal(custom.rows[0].elapsedSeconds, halfwayBetween);
+  assert.equal(custom.rows[0].time, '00:43:01');
+  assert.equal(custom.rows[0].finishTime, '23:43:01');
+});
+
+test('custom mode caps at twenty points, appends the finish and falls back when empty', () => {
+  const input = { distance: 42.195, paceValue: [0, 6, 0] };
+  const points = Array.from({ length: 25 }, (_, i) => (25 - i) * 10000);
+  const capped = calculate({ ...input, checkpointUnits: points });
+  assert.deepEqual(capped.rows.map(row => row.km), [...Array.from({ length: 20 }, (_, i) => String(i + 1)), '42.195']);
+  const key = calculate({ ...input, keySplits: true });
+  assert.deepEqual(calculate({ ...input, checkpointUnits: [] }), key);
+  assert.deepEqual(calculate({ ...input, checkpointUnits: [0, 421950, 500000] }), key);
+  const short = { distance: 3, targetValue: [0, 15, 0] };
+  assert.deepEqual(calculate({ ...short, checkpointUnits: [] }).rows.map(row => row.km), ['3']);
+  assert.match(formatPacePlan({ ...short, checkpointUnits: [] }), /\n终点 3 公里  00:15:00$/);
+  const copy = formatPacePlan({ ...input, checkpointUnits: [350000, 75000, 300000] });
+  assert.match(copy, /^配速计划 · 42\.195 公里 · 自定义分段\n/);
+  assert.match(copy, /\n7\.5 公里  00:45:00\n30 公里  03:00:00\n35 公里  03:30:00\n终点 42\.195 公里  04:13:10$/);
+});
+
 test('signed splits change halfway time and keep the finish exact in both split views', () => {
   const input = { distance: 42.195, targetValue: [4, 0, 0], startValue: [23, 0, 0], deltaSeconds: 120 };
   for (const [strategy, halfway, arrival, firstKm, afterHalfway] of [
@@ -256,11 +289,13 @@ test('copied short custom plan uses the selected pace and preserves the fraction
   assert.equal(formatPacePlan({ ...input, distance: '2.' }), '');
 });
 
-function loadCalculatorPage() {
+function loadCalculatorPage(query) {
   const file = require.resolve('../miniprogram/pages/index/index.js');
   const timers = new Map();
   const viewCallbacks = [];
   const updates = [];
+  const scrollRequests = [];
+  const viewport = { scrollTop: 0, resultBottom: 250 };
   let nextTimer = 0;
   let definition;
   runInNewContext(readFileSync(file, 'utf8'), {
@@ -270,7 +305,8 @@ function loadCalculatorPage() {
       getStorageSync() {},
       setStorageSync() {},
       onAppShow() {},
-      offAppShow() {}
+      offAppShow() {},
+      pageScrollTo(options) { scrollRequests.push({ ...options }); }
     },
     setTimeout(callback, delay) {
       assert.equal(delay, 180);
@@ -282,6 +318,17 @@ function loadCalculatorPage() {
   const page = {
     ...definition,
     data: structuredClone(definition.data),
+    createSelectorQuery() {
+      return {
+        select() { return this; },
+        boundingClientRect() { return this; },
+        selectViewport() { return this; },
+        scrollOffset() { return this; },
+        exec(callback) {
+          callback([{ bottom: viewport.resultBottom - viewport.scrollTop }, { scrollTop: viewport.scrollTop }]);
+        }
+      };
+    },
     setData(patch, callback) {
       updates.push(patch);
       for (const [key, value] of Object.entries(patch)) {
@@ -301,13 +348,69 @@ function loadCalculatorPage() {
   const flushView = () => {
     while (viewCallbacks.length) viewCallbacks.shift()();
   };
-  page.onLoad();
-  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
-  page.onSplitChange({ currentTarget: { dataset: { split: 'kilometers' } } });
-  return { page, updates, flushTimers, flushView };
+  page.onLoad(query);
+  if (!query) {
+    page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+    page.onSplitChange({ currentTarget: { dataset: { split: 'kilometers' } } });
+  }
+  return { page, updates, flushTimers, flushView, viewport, scrollRequests };
 }
 
 const putDistance = (page, value) => page.onCustomInput({ detail: { value } });
+
+test('checkpoint editing rejects invalid or repeated points and shares the same bounded card parameters', () => {
+  const { page } = loadCalculatorPage({});
+  page.onSplitChange({ currentTarget: { dataset: { split: 'custom' } } });
+  for (const value of ['35', '7.5000', '30']) page.onAddCheckpoint({ detail: { value } });
+  for (const value of ['-1', '0', '7.5', '2.00001', '42.195', '42.2']) {
+    page.onAddCheckpoint({ detail: { value } });
+    assert.ok(page.data.checkpointError, value);
+    assert.deepEqual([...page.data.checkpointUnits], [75000, 300000, 350000]);
+  }
+  const card = page.onShareAppMessage();
+  const timeline = page.onShareTimeline();
+  assert.equal(card.path, `/pages/index/index?${timeline.query}`);
+  const query = Object.fromEntries(new URLSearchParams(timeline.query));
+  assert.equal(query.split, 'custom');
+  const restored = loadCalculatorPage(query).page;
+  assert.deepEqual([...restored.data.checkpointUnits], [75000, 300000, 350000]);
+  assert.deepEqual(restored.data.rows, page.data.rows);
+  for (const points of [undefined, '1/2', 'abcde.'.repeat(20) + 'a', Array(21).fill('1').join('.')]) {
+    const malformed = loadCalculatorPage({ ...query, points }).page;
+    assert.equal(malformed.data.splitMode, 'custom');
+    assert.ok(malformed.data.keySplits);
+    assert.equal(malformed.data.rows.length, 10);
+  }
+  for (let i = 1; i <= 18; i++) page.onAddCheckpoint({ detail: { value: String(i) } });
+  assert.equal(page.data.checkpointUnits.length, 20);
+  assert.match(page.data.checkpointError, /20/);
+  const longest = Array.from({ length: 20 }, (_, i) => (9999998 - i).toString(36)).join('.');
+  assert.equal(longest.length, 119);
+  const longPlan = loadCalculatorPage({ ...query, distanceKm: '999.9999', points: longest }).page;
+  assert.equal(longPlan.data.checkpointUnits.length, 20);
+  const longCard = longPlan.onShareAppMessage().path;
+  assert.ok(longCard.length < 240, longCard);
+  for (const units of [...page.data.checkpointUnits]) page.onRemoveCheckpoint({ currentTarget: { dataset: { units } } });
+  assert.equal(page.data.splitMode, 'custom');
+  assert.equal(page.data.rows.length, 10);
+  assert.doesNotMatch(page.onShareTimeline().query, /points=/);
+});
+
+test('checkpoint snapshots survive last-state and favorites restore while an older plan still loads', () => {
+  const entries = new Map();
+  const api = { getStorageSync: key => entries.get(key), setStorageSync: (key, value) => entries.set(key, structuredClone(value)) };
+  const storage = createPlanStorage(api);
+  const old = { distanceIndex: 3, customDistance: '', mode: 'target', targetValue: [4, 0, 0],
+    paceValue: [0, 6, 0], startValue: [7, 0, 0], splitSelection: 'key' };
+  const plan = { ...old, splitSelection: 'custom', checkpointUnits: [75000, 300000, 350000] };
+  storage.queueLastState(plan);
+  storage.flushLastState();
+  const favorites = [{ name: '补给站', updatedAt: 1, state: plan }, { name: '旧计划', updatedAt: 2, state: old }];
+  assert.ok(storage.saveFavorites(favorites));
+  const reopened = createPlanStorage(api);
+  assert.deepEqual(reopened.loadLastState(), plan);
+  assert.deepEqual(reopened.loadFavorites(), favorites);
+});
 
 test('long distance input debounces and falls back to existing key rows in batches', () => {
   const { page, updates, flushTimers, flushView } = loadCalculatorPage();
@@ -364,4 +467,29 @@ test('switching distances, invalid input, and unload discard obsolete input and 
   flushTimers();
   flushView();
   assert.equal(updates.length, beforeUnload);
+});
+
+test('sticky result tracks the measured card, clears on errors and uses animated page scroll', () => {
+  const { page, updates, flushView, viewport, scrollRequests } = loadCalculatorPage({});
+  flushView();
+  page.onPageScroll({ scrollTop: 249 });
+  assert.equal(page.data.showStickyResult, false);
+  page.onPageScroll({ scrollTop: 250 });
+  assert.equal(page.data.showStickyResult, true);
+  const before = updates.length;
+  page.onPageScroll({ scrollTop: 280 });
+  assert.equal(updates.length, before);
+  viewport.scrollTop = 280;
+  viewport.resultBottom = 300;
+  page.onResize();
+  assert.equal(page.data.showStickyResult, false);
+  page.onPageScroll({ scrollTop: 400 });
+  assert.equal(page.data.showStickyResult, true);
+  page.onBackToTop();
+  assert.deepEqual(scrollRequests, [{ scrollTop: 0, duration: 300 }]);
+  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+  assert.ok(page.data.error);
+  assert.equal(page.data.showStickyResult, false);
+  page.onPageScroll({ scrollTop: 400 });
+  assert.equal(page.data.showStickyResult, false);
 });
