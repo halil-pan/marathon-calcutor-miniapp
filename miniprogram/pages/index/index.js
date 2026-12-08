@@ -128,6 +128,7 @@ Page({
     paceInputText: '',
     finishDuration: '',
     finishArrival: '',
+    showStickyResult: false,
     halfwayText: '',
     finishDistance: '',
     keySplits: false,
@@ -157,6 +158,30 @@ Page({
   onHide() {
     if (this._pendingDistance !== undefined) this.updateCalculation();
     this._planStorage.flushLastState();
+  },
+  onPageScroll({ scrollTop }) {
+    this.updateStickyResult(scrollTop);
+  },
+  onResize() {
+    this.measureResultBottom(this._result);
+  },
+  onBackToTop() {
+    wx.pageScrollTo({ scrollTop: 0, duration: 300 });
+  },
+  updateStickyResult(scrollTop) {
+    const showStickyResult = Boolean(this._result?.ok && scrollTop >= this._resultBottom);
+    if (showStickyResult !== this.data.showStickyResult) this.setData({ showStickyResult });
+  },
+  measureResultBottom(result) {
+    if (!result?.ok || result !== this._result) return;
+    const query = this.createSelectorQuery();
+    query.select('#result-card').boundingClientRect();
+    query.selectViewport().scrollOffset();
+    query.exec(([card, viewport]) => {
+      if (!card || !viewport || result !== this._result) return;
+      this._resultBottom = card.bottom + viewport.scrollTop;
+      this.updateStickyResult(viewport.scrollTop);
+    });
   },
   onUnload() {
     wx.offAppShow(this._onAppShow);
@@ -475,6 +500,7 @@ Page({
     const result = calculate({ ...input, keySplits: splitMode === 'key' });
     this._result = result;
     if (result.ok) this._planStorage.queueLastState(state);
+    else this._resultBottom = undefined;
     const keySplits = splitMode === 'key' || (splitMode === 'custom' && !result.customSplits);
     const { units: finishUnits } = parseDistance(input.distance);
     const finish = result.rows[result.rows.length - 1];
@@ -495,6 +521,7 @@ Page({
       paceRangeText: result.paceRangeText || '',
       finishDuration: finish ? finish.time : '',
       finishArrival: finish ? finish.finishTime : '',
+      ...(!result.ok && { showStickyResult: false }),
       halfwayText: result.halfway ? result.halfway.finishTime || result.halfway.time : '',
       finishDistance: finish ? finish.km : '',
       keySplits,
@@ -503,7 +530,10 @@ Page({
       splitLimitText: splitLimited ? `逐公里超过 ${MAX_KILOMETER_ROWS} 行，已按 5 公里分段显示。` : '',
       isFullMarathon: Boolean(result.halfway),
       rows: firstRows
-    }), firstRows.length < result.rows.length ? () => this.appendSplitRows(result, firstRows.length) : undefined);
+    }), result.ok ? () => {
+      this.measureResultBottom(result);
+      if (firstRows.length < result.rows.length) this.appendSplitRows(result, firstRows.length);
+    } : undefined);
   },
   appendSplitRows(result, offset) {
     if (result !== this._result) return;

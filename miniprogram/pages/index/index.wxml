@@ -1,5 +1,19 @@
-<view class="wrapper">
-  <view wx:if="{{finishDuration}}" class="result">
+<view class="wrapper {{showStickyResult ? 'with-sticky-result' : ''}}">
+  <view wx:if="{{finishDuration && showStickyResult}}" id="sticky-result" class="sticky-result">
+    <view class="sticky-result-content">
+      <view class="sticky-metric">
+        <text class="sticky-label">{{mode === 'target' ? '平均配速 / 公里' : '完赛用时'}}</text>
+        <text id="sticky-primary" class="sticky-value numeric">{{mode === 'target' ? paceText : finishDuration}}</text>
+      </view>
+      <view class="sticky-metric">
+        <text class="sticky-label">{{finishArrival ? '预计完赛' : mode === 'target' ? '完赛用时' : '平均配速 / 公里'}}</text>
+        <text id="sticky-secondary" class="sticky-value numeric">{{finishArrival || (mode === 'target' ? finishDuration : paceText)}}</text>
+      </view>
+      <button id="sticky-copy-plan" class="choice sticky-action sticky-copy" hover-class="control-hover" aria-label="复制配速计划" bindtap="onCopyPlan">复制</button>
+      <button id="back-to-top" class="choice sticky-action" hover-class="control-hover" aria-label="回到顶部" bindtap="onBackToTop">回顶</button>
+    </view>
+  </view>
+  <view wx:if="{{finishDuration}}" id="result-card" class="result">
     <view class="result-light" aria-hidden="true"></view>
     <view class="result-lanes" aria-hidden="true"></view>
     <view class="result-content">
@@ -184,20 +198,22 @@
         </view>
       </view>
     </view>
-    <view class="list-header {{startText ? 'has-arrival' : ''}}"><text>距离（公里）</text><text class="segment-pace">本段配速</text><text class="elapsed">累计用时</text><text wx:if="{{startText}}" class="finish">到达时刻</text></view>
-    <view wx:for="{{rows}}" wx:key="km" class="list-row {{startText ? 'has-arrival' : ''}} {{item.km === finishDistance ? 'finish-row' : isFullMarathon && item.km === '21.0975' ? 'halfway-row' : ''}}">
-      <view class="split-distance">
-        <text class="km numeric">{{item.km}}</text>
-        <text wx:if="{{item.km === finishDistance}}" class="split-label">终点</text>
-        <text wx:elif="{{isFullMarathon && item.km === '21.0975'}}" class="split-label">半程</text>
-        <text wx:if="{{keySplits || splitMode === 'custom'}}" class="split-subtext">本段 {{item.segmentKm}} km</text>
+    <view class="split-table">
+      <view class="list-header {{startText ? 'has-arrival' : ''}}"><text>距离（公里）</text><text class="segment-pace">本段配速</text><text class="elapsed">累计用时</text><text wx:if="{{startText}}" class="finish">到达时刻</text></view>
+      <view wx:for="{{rows}}" wx:key="km" class="list-row {{startText ? 'has-arrival' : ''}} {{item.km === finishDistance ? 'finish-row' : isFullMarathon && item.km === '21.0975' ? 'halfway-row' : ''}}">
+        <view class="split-distance">
+          <text class="km numeric">{{item.km}}</text>
+          <text wx:if="{{item.km === finishDistance}}" class="split-label">终点</text>
+          <text wx:elif="{{isFullMarathon && item.km === '21.0975'}}" class="split-label">半程</text>
+          <text wx:if="{{keySplits || splitMode === 'custom'}}" class="split-subtext">本段 {{item.segmentKm}} km</text>
+        </view>
+        <view class="segment-pace">
+          <text class="numeric">{{item.segmentPaceText}}</text>
+          <text wx:if="{{item.outsidePaceRange}}" class="split-label">越界</text>
+        </view>
+        <text class="elapsed numeric">{{item.time}}</text>
+        <text wx:if="{{startText}}" class="finish numeric">{{item.finishTime}}</text>
       </view>
-      <view class="segment-pace">
-        <text class="numeric">{{item.segmentPaceText}}</text>
-        <text wx:if="{{item.outsidePaceRange}}" class="split-label">越界</text>
-      </view>
-      <text class="elapsed numeric">{{item.time}}</text>
-      <text wx:if="{{startText}}" class="finish numeric">{{item.finishTime}}</text>
     </view>
     <view class="split-note meta">时间四舍五入到秒。</view>
   </block>

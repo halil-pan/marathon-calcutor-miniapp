@@ -294,6 +294,8 @@ function loadCalculatorPage(query) {
   const timers = new Map();
   const viewCallbacks = [];
   const updates = [];
+  const scrollRequests = [];
+  const viewport = { scrollTop: 0, resultBottom: 250 };
   let nextTimer = 0;
   let definition;
   runInNewContext(readFileSync(file, 'utf8'), {
@@ -303,7 +305,8 @@ function loadCalculatorPage(query) {
       getStorageSync() {},
       setStorageSync() {},
       onAppShow() {},
-      offAppShow() {}
+      offAppShow() {},
+      pageScrollTo(options) { scrollRequests.push({ ...options }); }
     },
     setTimeout(callback, delay) {
       assert.equal(delay, 180);
@@ -315,6 +318,17 @@ function loadCalculatorPage(query) {
   const page = {
     ...definition,
     data: structuredClone(definition.data),
+    createSelectorQuery() {
+      return {
+        select() { return this; },
+        boundingClientRect() { return this; },
+        selectViewport() { return this; },
+        scrollOffset() { return this; },
+        exec(callback) {
+          callback([{ bottom: viewport.resultBottom - viewport.scrollTop }, { scrollTop: viewport.scrollTop }]);
+        }
+      };
+    },
     setData(patch, callback) {
       updates.push(patch);
       for (const [key, value] of Object.entries(patch)) {
@@ -339,7 +353,7 @@ function loadCalculatorPage(query) {
     page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
     page.onSplitChange({ currentTarget: { dataset: { split: 'kilometers' } } });
   }
-  return { page, updates, flushTimers, flushView };
+  return { page, updates, flushTimers, flushView, viewport, scrollRequests };
 }
 
 const putDistance = (page, value) => page.onCustomInput({ detail: { value } });
@@ -453,4 +467,29 @@ test('switching distances, invalid input, and unload discard obsolete input and 
   flushTimers();
   flushView();
   assert.equal(updates.length, beforeUnload);
+});
+
+test('sticky result tracks the measured card, clears on errors and uses animated page scroll', () => {
+  const { page, updates, flushView, viewport, scrollRequests } = loadCalculatorPage({});
+  flushView();
+  page.onPageScroll({ scrollTop: 249 });
+  assert.equal(page.data.showStickyResult, false);
+  page.onPageScroll({ scrollTop: 250 });
+  assert.equal(page.data.showStickyResult, true);
+  const before = updates.length;
+  page.onPageScroll({ scrollTop: 280 });
+  assert.equal(updates.length, before);
+  viewport.scrollTop = 280;
+  viewport.resultBottom = 300;
+  page.onResize();
+  assert.equal(page.data.showStickyResult, false);
+  page.onPageScroll({ scrollTop: 400 });
+  assert.equal(page.data.showStickyResult, true);
+  page.onBackToTop();
+  assert.deepEqual(scrollRequests, [{ scrollTop: 0, duration: 300 }]);
+  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+  assert.ok(page.data.error);
+  assert.equal(page.data.showStickyResult, false);
+  page.onPageScroll({ scrollTop: 400 });
+  assert.equal(page.data.showStickyResult, false);
 });
