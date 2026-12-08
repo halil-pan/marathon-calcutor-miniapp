@@ -175,12 +175,16 @@
 .keyboard-button { flex-shrink: 0; }
 .text-button { justify-content: flex-start; padding: 0; background: transparent; color: var(--accent); }
 .secondary-button { color: var(--muted); padding-left: 14rpx; }
-.copy-plan {
-  display: inline-flex;
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 21rpx;
+}
+.result-action {
   width: auto;
   min-height: 66rpx;
   padding: 0 19rpx;
-  margin-top: 21rpx;
   border: 1px solid var(--card-edge);
   border-radius: 48rpx;
   background: var(--card-button);
@@ -201,6 +205,24 @@
 .start-row { margin: -8rpx 0 24rpx; border-bottom: 1px solid var(--rule); }
 .start-row .text-button { min-height: 74rpx; font-size: 22rpx; }
 .start-time { color: var(--ink); font-weight: 700; }
+
+.favorites { margin-bottom: 24rpx; }
+.favorites-heading, .favorite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.favorites-heading .choice { width: auto; }
+.favorite-row { border-bottom: 1px solid var(--rule); }
+.favorite-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.favorite-delete { width: auto; flex-shrink: 0; }
 
 .split-heading { margin-bottom: 18rpx; }
 .split-options {
@@ -269,3 +291,12 @@
 .halfway-row, .finish-row { font-weight: 700; }
 .finish-row { background: var(--finish); }
 .split-note { margin-top: 17rpx; }
+
+.pace-image-canvas {
+  position: fixed;
+  top: 0;
+  left: -2px;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}

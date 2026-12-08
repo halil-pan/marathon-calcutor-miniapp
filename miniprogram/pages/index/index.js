@@ -1,13 +1,29 @@
 const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
+const { createPlanStorage, snapshotState, distances, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
+const { createPaceImage, drawPaceImage } = require('../../utils/pace-card');
+const albumScope = 'scope.writePhotosAlbum';
+const pagePath = 'pages/index/index';
 const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
-const distances = [5, 10, 21.0975, 42.195];
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
   .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
 const pacePresets = [270, 300, 330, 360, 390, 420]
   .map(seconds => ({ seconds, label: formatPace(seconds).replace(/^0/, '') }));
 const defaultTargetValue = [4, 0, 0];
 const defaultStartPickerValue = [7, 0, 0];
+const defaultPlan = {
+  distanceIndex: 3,
+  customDistance: '',
+  mode: 'target',
+  targetValue: defaultTargetValue,
+  paceValue: [0, 6, 0],
+  startValue: defaultStartPickerValue,
+  splitSelection: ''
+};
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
+
+function sharePath(query) {
+  return `/${pagePath}${query ? '?' + query : ''}`;
+}
 
 function calculationInput(state) {
   return {
@@ -25,46 +41,44 @@ function secondsFromQuery(value) {
 }
 
 function pacePlanPatch(query) {
-  if (query.pacePlan !== '1') return {};
+  if (query.pacePlan !== '1') return null;
   const { distanceKm, mode, split } = query;
   const seconds = secondsFromQuery(query.seconds);
   const startSeconds = query.startSeconds === undefined ? null : secondsFromQuery(query.startSeconds);
   if (parseDistance(distanceKm).error || !seconds || !['target', 'pace'].includes(mode) ||
       !['key', 'kilometers'].includes(split) ||
-      (query.startSeconds !== undefined && startSeconds === null)) return {};
+      (query.startSeconds !== undefined && startSeconds === null)) return null;
 
   const distanceIndex = distances.indexOf(Number(distanceKm));
   const customDistance = distanceIndex === -1 ? String(Number(distanceKm)) : '';
-  const value = timeFromSeconds(seconds);
-  const startValue = startSeconds === null ? null : timeFromSeconds(startSeconds);
   return {
+    ...defaultPlan,
     distanceIndex: distanceIndex === -1 ? distances.length : distanceIndex,
     customDistance,
-    customDistanceInitialValue: customDistance,
     mode,
-    [`${mode}Value`]: value,
-    [`${mode}PickerValue`]: value.slice(),
-    startValue,
-    startPickerValue: (startValue || defaultStartPickerValue).slice(),
+    [`${mode}Value`]: timeFromSeconds(seconds),
+    startValue: startSeconds === null ? null : timeFromSeconds(startSeconds),
     splitSelection: split
+  };
+}
+
+function restorePlanPatch(state) {
+  return {
+    ...snapshotState(state),
+    customDistanceInitialValue: state.customDistance,
+    targetPickerValue: state.targetValue.slice(),
+    pacePickerValue: state.paceValue.slice(),
+    startPickerValue: (state.startValue || defaultStartPickerValue).slice()
   };
 }
 
 Page({
   data: {
     distanceOptions,
-    distanceIndex: 3,
-    customDistance: '',
-    customDistanceInitialValue: '',
+    ...restorePlanPatch(defaultPlan),
     timeRanges: [range(24), range(60), range(60)],
-    mode: 'target',
-    targetValue: defaultTargetValue.slice(),
-    targetPickerValue: defaultTargetValue.slice(),
-    paceValue: [0, 6, 0],
-    pacePickerValue: [0, 6, 0],
-    startValue: defaultStartPickerValue.slice(),
-    startPickerValue: defaultStartPickerValue.slice(),
-    splitSelection: '',
+    favorites: [],
+    needsAlbumPermission: false,
     targetPresets: [],
     pacePresets,
     selectedTargetSeconds: 0,
@@ -85,7 +99,28 @@ Page({
     rows: []
   },
   onLoad(query = {}) {
-    this.updateCalculation(pacePlanPatch(query));
+    this._planStorage = createPlanStorage(wx);
+    const state = pacePlanPatch(query) || this._planStorage.loadLastState() || defaultPlan;
+    this.updateCalculation({
+      ...restorePlanPatch(state),
+      favorites: this._planStorage.loadFavorites()
+    });
+    this._onAppShow = ({ path, query: incoming = {} }) => {
+      if (path !== pagePath) return;
+      const plan = pacePlanPatch(incoming);
+      if (plan) this.updateCalculation(restorePlanPatch(plan));
+    };
+    wx.onAppShow(this._onAppShow);
+  },
+  onShow() {
+    wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
+  },
+  onHide() {
+    this._planStorage.flushLastState();
+  },
+  onUnload() {
+    wx.offAppShow(this._onAppShow);
+    this._planStorage.flushLastState();
   },
   onDistanceChange(event) {
     const distanceIndex = Number(event.currentTarget.dataset.index);
@@ -163,6 +198,161 @@ Page({
   onClearStart() {
     this.updateCalculation({ startValue: null, startPickerValue: defaultStartPickerValue.slice() });
   },
+  onShareAppMessage() {
+    const { title, query } = this.sharePlan();
+    return { title, path: sharePath(query) };
+  },
+  onShareTimeline() {
+    return this.sharePlan();
+  },
+  sharePlan() {
+    const result = this._result;
+    if (!result?.ok) return { title: '马拉松配速计算器', query: '' };
+    const { distanceIndex, mode, startValue, splitSelection, keySplits, finishDuration } = this.data;
+    const parameters = {
+      pacePlan: 1,
+      distanceKm: result.distanceKm,
+      mode,
+      seconds: secondsFromTime(this.data[`${mode}Value`]),
+      split: splitSelection || (keySplits ? 'key' : 'kilometers')
+    };
+    if (startValue) parameters.startSeconds = secondsFromTime(startValue);
+    const query = Object.entries(parameters).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
+    const distance = distanceIndex === distances.length ? `${result.distanceKm} 公里` : distanceOptions[distanceIndex];
+    const pace = `${result.paceText} / 公里`;
+    const title = mode === 'pace'
+      ? `${distance} ${pace} → 完赛 ${finishDuration}`
+      : `${distance} ${finishDuration} → 平均配速 ${pace}`;
+    return { title, query };
+  },
+  onSaveFavorite() {
+    if (!this._result.ok) return;
+    if (this.data.favorites.length >= MAX_FAVORITES) {
+      wx.showToast({ title: `最多收藏 ${MAX_FAVORITES} 份计划`, icon: 'none' });
+      return;
+    }
+    const state = snapshotState(this.data);
+    const defaultName = `${this._result.distanceKm} 公里 · ${this.data.finishDuration}`;
+    wx.showModal({
+      title: '收藏配速计划',
+      editable: true,
+      placeholderText: defaultName,
+      confirmText: '收藏',
+      success: ({ confirm, content }) => {
+        if (!confirm) return;
+        const name = (content || '').trim() || defaultName;
+        if (Array.from(name).length > MAX_NAME_LENGTH) {
+          wx.showToast({ title: `名称最多 ${MAX_NAME_LENGTH} 个字`, icon: 'none' });
+          return;
+        }
+        const favorites = this.data.favorites;
+        let updatedAt = Date.now();
+        while (favorites.some(item => item.updatedAt === updatedAt)) updatedAt++;
+        this.saveFavorites([{ name, updatedAt, state }, ...favorites]);
+      }
+    });
+  },
+  onLoadFavorite(event) {
+    const updatedAt = Number(event.currentTarget.dataset.updatedAt);
+    const favorite = this.data.favorites.find(item => item.updatedAt === updatedAt);
+    if (favorite) this.updateCalculation(restorePlanPatch(favorite.state));
+  },
+  onDeleteFavorite(event) {
+    const updatedAt = Number(event.currentTarget.dataset.updatedAt);
+    const favorite = this.data.favorites.find(item => item.updatedAt === updatedAt);
+    if (!favorite) return;
+    wx.showModal({
+      title: '删除配速计划',
+      content: favorite.name,
+      confirmText: '删除',
+      success: ({ confirm }) => {
+        if (confirm) this.saveFavorites(this.data.favorites.filter(item => item.updatedAt !== updatedAt));
+      }
+    });
+  },
+  saveFavorites(favorites) {
+    if (this._planStorage.saveFavorites(favorites)) this.setData({ favorites });
+    else wx.showToast({ title: '收藏更新失败，请重试', icon: 'none' });
+  },
+  async onExportImage() {
+    const result = this._result;
+    if (!result?.ok || this._exporting) return;
+    const { startText } = this.data;
+    const entrancePath = sharePath(this.sharePlan().query);
+    this._exporting = true;
+    let failureMessage = '出图失败，请重试';
+    try {
+      const { tapIndex: format } = await wx.showActionSheet({ itemList: ['配速卡片', '配速手环'] });
+      const image = createPaceImage(result, { kind: format === 0 ? 'card' : 'band', startText });
+      const filePath = await this.exportPaceImage(image);
+      const { tapIndex: action } = await wx.showActionSheet({ itemList: ['保存到相册', '转发图片'] });
+      if (action === 0) {
+        failureMessage = '保存失败，请重试';
+        await this.savePaceImage(filePath);
+      } else {
+        failureMessage = '转发失败，请重试';
+        await wx.showShareImageMenu({ path: filePath, entrancePath, needShowEntrance: true });
+      }
+    } catch (error) {
+      if (!/cancel/i.test(error?.errMsg || '')) wx.showToast({ title: failureMessage, icon: 'none' });
+    } finally {
+      this._exporting = false;
+    }
+  },
+  exportPaceImage(image) {
+    return new Promise((resolve, reject) => {
+      this.createSelectorQuery().select('#pace-image-canvas').fields({ node: true }).exec(([selection]) => {
+        try {
+          const canvas = selection.node;
+          drawPaceImage(canvas, image);
+          wx.canvasToTempFilePath({
+            canvas,
+            width: image.width,
+            height: image.height,
+            destWidth: image.width,
+            destHeight: image.height,
+            fileType: 'png',
+            success: ({ tempFilePath }) => resolve(tempFilePath),
+            fail: reject
+          });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  },
+  async savePaceImage(filePath) {
+    try {
+      await wx.saveImageToPhotosAlbum({ filePath });
+    } catch (error) {
+      const setting = await wx.getSetting().catch(() => null);
+      if (setting?.authSetting?.[albumScope] !== false &&
+          !/auth (deny|denied|reject)|authorize:fail|permission denied/i.test(error?.errMsg || '')) throw error;
+
+      this._pendingAlbumImage = filePath;
+      this.setData({ needsAlbumPermission: true });
+      wx.showToast({ title: '请开启相册权限后保存', icon: 'none' });
+      return;
+    }
+    this._pendingAlbumImage = null;
+    if (this.data.needsAlbumPermission) this.setData({ needsAlbumPermission: false });
+    wx.showToast({ title: '已保存到相册', icon: 'success' });
+  },
+  async onOpenAlbumSetting() {
+    const filePath = this._pendingAlbumImage;
+    if (!filePath || this._exporting) return;
+    this._exporting = true;
+    try {
+      // WeChat requires a direct button tap to open settings.
+      const { authSetting } = await wx.openSetting();
+      if (authSetting?.[albumScope]) await this.savePaceImage(filePath);
+      else wx.showToast({ title: '相册权限未开启', icon: 'none' });
+    } catch {
+      wx.showToast({ title: '操作失败，请重试', icon: 'none' });
+    } finally {
+      this._exporting = false;
+    }
+  },
   onCopyPlan() {
     const data = formatPacePlan(calculationInput(this.data));
     if (!data) return;
@@ -188,6 +378,7 @@ Page({
     const paceSeconds = secondsFromTime(state.paceValue);
     const result = calculate({ ...input, keySplits });
     this._result = result;
+    if (result.ok) this._planStorage.queueLastState(state);
     const finish = result.rows[result.rows.length - 1];
     this.setData(Object.assign({}, patch, {
       ...(patch.targetValue && { targetPickerValue: state.targetValue.slice() }),
