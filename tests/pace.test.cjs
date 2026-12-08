@@ -3,6 +3,26 @@ const assert = require('node:assert/strict');
 const { calculate, formatPace, formatPacePlan, parseDistance } = require('../miniprogram/utils/pace');
 const run = (distance, targetValue, startValue = [8, 0, 0]) => calculate({ distance, targetValue, startValue });
 
+test('zero delta preserves the baseline pace, duration and split counts', () => {
+  const cases = [
+    [5, [0, 24, 11], 290.2, '04:50', '00:24:11', 5, 1],
+    [10, [0, 47, 29], 284.9, '04:45', '00:47:29', 10, 2],
+    [21.0975, [1, 49, 13], 310.6055219812774, '05:11', '01:49:13', 22, 5],
+    [42.195, [4, 0, 0], 341.2726626377533, '05:41', '04:00:00', 43, 10]
+  ];
+  for (const [distance, targetValue, paceSeconds, paceText, time, kilometers, keys] of cases) {
+    for (const keySplits of [false, true]) {
+      const input = { distance, targetValue, keySplits, startValue: [23, 30, 0] };
+      const result = calculate({ ...input, strategy: 'negative', deltaSeconds: 0 });
+      assert.equal(result.paceSeconds, paceSeconds);
+      assert.equal(result.paceText, paceText);
+      assert.equal(result.rows.length, keySplits ? keys : kilometers);
+      assert.equal(result.rows.at(-1).time, time);
+      assert.deepEqual(result.rows, calculate(input).rows);
+    }
+  }
+});
+
 test('5/10 km: exact whole-minute pace, final duration and arrival', () => {
   for (const [distance, target] of [[5, [0, 30, 0]], [10, [1, 0, 0]]]) {
     const r = run(distance, target);
@@ -117,6 +137,52 @@ test('full marathon halfway preview is stable across split views and midnight', 
   assert.deepEqual(kilometers.halfway, key.halfway);
   assert.equal(kilometers.halfway.time, '02:00:01');
   assert.equal(kilometers.halfway.finishTime, '次日 01:00:01');
+});
+
+test('signed splits change halfway time and keep the finish exact in both split views', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], startValue: [23, 0, 0], deltaSeconds: 120 };
+  for (const [strategy, halfway, arrival, firstKm, afterHalfway] of [
+    ['negative', '02:01:00', '次日 01:01:00', 344, 7565],
+    ['positive', '01:59:00', '次日 00:59:00', 338, 7451]
+  ]) {
+    for (const keySplits of [false, true]) {
+      const r = calculate({ ...input, strategy, keySplits });
+      assert.equal(r.halfway.time, halfway);
+      assert.equal(r.halfway.finishTime, arrival);
+      assert.equal(r.rows.at(-1).time, '04:00:00');
+      assert.equal(r.rows.at(-1).finishTime, '次日 03:00:00');
+      assert.ok(r.rows.every((row, index) => index === 0 || row.elapsedSeconds > r.rows[index - 1].elapsedSeconds));
+      if (!keySplits) {
+        assert.equal(r.rows[0].elapsedSeconds, firstKm);
+        assert.equal(r.rows[21].elapsedSeconds, afterHalfway);
+      }
+    }
+  }
+});
+
+test('split delta accepts whole seconds up to the goal-relative and absolute limits', () => {
+  const input = { distance: 10, targetValue: [1, 0, 0], strategy: 'negative' };
+  for (const deltaSeconds of [-1, 1.5, '120', null, NaN, 361, 3600]) {
+    const r = calculate({ ...input, deltaSeconds });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /0～360 秒/);
+    assert.deepEqual(r.rows, []);
+  }
+  assert.equal(calculate({ ...input, deltaSeconds: 360 }).ok, true);
+  assert.equal(calculate({ ...input, targetValue: [6, 0, 0], deltaSeconds: 1800 }).ok, true);
+  assert.match(calculate({ ...input, targetValue: [6, 0, 0], deltaSeconds: 1801 }).error, /0～1800 秒/);
+  assert.equal(calculate({ ...input, strategy: 'invalid' }).ok, false);
+  const pace = { distance: 10, paceValue: [0, 6, 0] };
+  assert.deepEqual(calculate({ ...pace, strategy: 'negative', deltaSeconds: 120 }), calculate(pace));
+});
+
+test('copy includes selected strategy and both half times, including odd totals', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], strategy: 'negative', deltaSeconds: 120 };
+  const plan = formatPacePlan(input);
+  assert.match(plan, /配速策略 负分段（前半程 02:01:00 \/ 后半程 01:59:00）/);
+  assert.match(plan, /半程 21\.0975 公里  02:01:00/);
+  assert.match(formatPacePlan({ ...input, targetValue: [4, 0, 1], strategy: 'positive' }),
+    /配速策略 正分段（前半程 01:59:01 \/ 后半程 02:01:00）/);
 });
 
 test('copied marathon plan uses key splits and includes overnight arrivals when set', () => {

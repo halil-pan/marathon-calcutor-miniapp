@@ -6,13 +6,20 @@ const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 27
 const defaultTargetValue = [4, 0, 0];
 const defaultStartPickerValue = [7, 0, 0];
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
+const strategyOptions = [
+  { value: 'even', label: '均匀配速' },
+  { value: 'negative', label: '负分段' },
+  { value: 'positive', label: '正分段' }
+];
 
 function calculationInput(state) {
   return {
     distance: distances[state.distanceIndex] ?? state.customDistance,
     targetValue: state.targetValue,
     paceValue: state.mode === 'pace' ? state.paceValue : undefined,
-    startValue: state.startValue || undefined
+    startValue: state.startValue || undefined,
+    strategy: state.strategy,
+    deltaSeconds: state.deltaValue[0] * 60 + state.deltaValue[1]
   };
 }
 
@@ -56,6 +63,13 @@ Page({
     customDistanceInitialValue: '',
     timeRanges: [range(24), range(60), range(60)],
     mode: 'target',
+    strategyOptions,
+    strategy: 'even',
+    deltaRanges: [range(31), range(60)],
+    deltaValue: [0, 0],
+    deltaPickerValue: [0, 0],
+    deltaText: '',
+    strategyError: '',
     targetValue: defaultTargetValue.slice(),
     targetPickerValue: defaultTargetValue.slice(),
     paceValue: [0, 6, 0],
@@ -115,6 +129,9 @@ Page({
     const value = timeFromSeconds(Number(event.currentTarget.dataset.seconds));
     this.updateCalculation({ targetValue: value, targetPickerValue: value.slice() });
   },
+  onStrategyChange(event) {
+    this.updateCalculation({ strategy: event.currentTarget.dataset.strategy });
+  },
   onSplitChange(event) {
     this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
   },
@@ -166,6 +183,8 @@ Page({
       targetText: formatDuration(targetSeconds),
       paceInputText: formatDuration(secondsFromTime(state.paceValue)),
       startText: state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '',
+      deltaText: state.deltaValue.map(value => String(value).padStart(2, '0')).join(':'),
+      strategyError: result.strategyError || '',
       error: result.error,
       paceText: result.paceText,
       finishDuration: finish ? finish.time : '',

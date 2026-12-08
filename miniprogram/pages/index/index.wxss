@@ -195,6 +195,9 @@
 .start-row { margin: -8rpx 0 24rpx; border-bottom: 1px solid var(--rule); }
 .start-row .text-button { min-height: 74rpx; font-size: 22rpx; }
 .start-time { color: var(--ink); font-weight: 700; }
+.strategy-options .choice { flex: 1; }
+.delta-heading { margin-top: 18rpx; }
+.strategy-error { margin-top: 8rpx; color: var(--error-ink); font-size: 22rpx; }
 
 .split-heading { margin-bottom: 18rpx; }
 .split-options {
