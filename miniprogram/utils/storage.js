@@ -1,8 +1,10 @@
 const { calculate, normalizeCheckpointUnits, secondsFromTime } = require('./pace');
+const { racePerformance } = require('./forecast');
 
 const VERSION = 1;
 const LAST_STATE_KEY = 'pace-plan:last-state';
 const FAVORITES_KEY = 'pace-plan:favorites';
+const RACE_BASELINE_KEY = 'pace-plan:race-baseline';
 const MAX_FAVORITES = 10;
 const MAX_NAME_LENGTH = 24;
 const WRITE_INTERVAL = 400;
@@ -36,41 +38,73 @@ function validState(state) {
   }).ok;
 }
 
+function read(api, key) {
+  try {
+    const entry = api.getStorageSync(key);
+    return entry && entry.version === VERSION ? entry.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function write(api, key, value) {
+  try {
+    api.setStorageSync(key, { version: VERSION, value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeBaseline(value) {
+  if (!value || typeof value.distanceKm !== 'number') return null;
+  const { distanceKm, seconds, date = '' } = value;
+  if (racePerformance(distanceKm, seconds).error) return null;
+  if (date !== '') {
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const parsed = new Date(date + 'T00:00:00Z');
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
+  }
+  return { distanceKm, seconds, ...(date && { date }) };
+}
+
+function createRaceBaselineStorage(api) {
+  return {
+    load() {
+      return normalizeBaseline(read(api, RACE_BASELINE_KEY));
+    },
+    save(value) {
+      const baseline = normalizeBaseline(value);
+      return baseline !== null && write(api, RACE_BASELINE_KEY, baseline);
+    },
+    clear() {
+      try {
+        api.removeStorageSync(RACE_BASELINE_KEY);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+}
+
 function createPlanStorage(api) {
   let pendingState;
   let timer;
   let lastWritten;
-
-  function read(key) {
-    try {
-      const entry = api.getStorageSync(key);
-      return entry && entry.version === VERSION ? entry.value : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  function write(key, value) {
-    try {
-      api.setStorageSync(key, { version: VERSION, value });
-      return true;
-    } catch {
-      return false;
-    }
-  }
 
   function flushLastState() {
     clearTimeout(timer);
     timer = undefined;
     if (!pendingState) return;
     const serialized = JSON.stringify(pendingState);
-    if (serialized !== lastWritten && write(LAST_STATE_KEY, pendingState)) lastWritten = serialized;
+    if (serialized !== lastWritten && write(api, LAST_STATE_KEY, pendingState)) lastWritten = serialized;
     pendingState = undefined;
   }
 
   return {
     loadLastState() {
-      const value = read(LAST_STATE_KEY);
+      const value = read(api, LAST_STATE_KEY);
       if (!validState(value)) return null;
       const state = snapshotState(value);
       lastWritten = JSON.stringify(state);
@@ -82,7 +116,7 @@ function createPlanStorage(api) {
     },
     flushLastState,
     loadFavorites() {
-      const value = read(FAVORITES_KEY);
+      const value = read(api, FAVORITES_KEY);
       if (!Array.isArray(value)) return [];
       const favorites = [];
       const seen = new Set();
@@ -97,9 +131,10 @@ function createPlanStorage(api) {
       return favorites;
     },
     saveFavorites(favorites) {
-      return write(FAVORITES_KEY, favorites);
+      return write(api, FAVORITES_KEY, favorites);
     }
   };
 }
 
-module.exports = { createPlanStorage, snapshotState, distances, splitModes, MAX_FAVORITES, MAX_NAME_LENGTH };
+module.exports = { createPlanStorage, createRaceBaselineStorage, snapshotState, distances, splitModes,
+  MAX_FAVORITES, MAX_NAME_LENGTH };

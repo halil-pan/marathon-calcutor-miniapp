@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
-const { createPlanStorage, MAX_FAVORITES } = require('../miniprogram/utils/storage');
+const { createPlanStorage, createRaceBaselineStorage, MAX_FAVORITES } = require('../miniprogram/utils/storage');
 
 const LAST = 'pace-plan:last-state';
 const FAVORITES = 'pace-plan:favorites';
@@ -25,7 +25,8 @@ function localStorage() {
     setStorageSync(key, value) {
       writes++;
       entries.set(key, structuredClone(value));
-    }
+    },
+    removeStorageSync(key) { entries.delete(key); }
   };
 }
 
@@ -105,4 +106,35 @@ test('read and write failures are contained', () => {
   store.queueLastState(plan());
   assert.doesNotThrow(() => store.flushLastState());
   assert.equal(store.saveFavorites([]), false);
+});
+
+test('the baseline stores one original result, replaces it explicitly and clears only its own data', () => {
+  const api = localStorage();
+  const store = createRaceBaselineStorage(api);
+  const original = { distanceKm: 10, seconds: 3000, date: '2024-02-29' };
+  const replacement = { distanceKm: 12.345, seconds: 3661 };
+  assert.equal(store.load(), null);
+  assert.equal(store.save({ ...original, vdot: 40.012 }), true);
+  assert.deepEqual(createRaceBaselineStorage(api).load(), original);
+  for (const invalid of [{ ...replacement, date: '2025-02-29' },
+    { ...replacement, distanceKm: '12.345' }, { ...replacement, seconds: 20000 }]) {
+    assert.equal(store.save(invalid), false);
+    assert.deepEqual(store.load(), original);
+  }
+  assert.equal(store.save(replacement), true);
+  assert.deepEqual(createRaceBaselineStorage(api).load(), replacement);
+  const planStore = createPlanStorage(api);
+  planStore.queueLastState(plan());
+  planStore.flushLastState();
+  assert.equal(store.clear(), true);
+  assert.equal(createRaceBaselineStorage(api).load(), null);
+  assert.deepEqual(createPlanStorage(api).loadLastState(), plan());
+});
+
+test('baseline storage failures are contained', () => {
+  const fail = () => { throw new Error('unavailable'); };
+  const store = createRaceBaselineStorage({ getStorageSync: fail, setStorageSync: fail, removeStorageSync: fail });
+  assert.equal(store.load(), null);
+  assert.equal(store.save({ distanceKm: 10, seconds: 3000 }), false);
+  assert.equal(store.clear(), false);
 });

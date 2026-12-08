@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createLanguageSettings, createTranslator, messagesFor } = require('../miniprogram/i18n/index');
 const { calculate, parseDistance } = require('../miniprogram/utils/pace');
-const { forecastTime } = require('../miniprogram/utils/forecast');
+const { racePerformance, equivalentTime } = require('../miniprogram/utils/forecast');
 const { createPaceImage } = require('../miniprogram/utils/pace-card');
 
 test('language catalogs have the same message keys and interpolation parameters', () => {
@@ -39,8 +39,8 @@ test('follows the WeChat locale until a language is selected and remembers the s
 test('English forecast errors and exported images use the chosen language', () => {
   const t = createTranslator('en');
   assert.equal(parseDistance('12.', t).error, 'Enter a distance with up to 4 decimal places');
-  assert.match(forecastTime(10, [0, 0, 0], 42.195, 1.06, t).error, /^Past race time/);
-  assert.equal(forecastTime(10, [0, 50, 0], 42.195, 1.06, t).seconds, 13801);
+  assert.match(racePerformance(10, 0, t).error, /^Past race time/);
+  assert.match(equivalentTime(racePerformance(10, 3000), 1000, t).error, /^Equivalent time/);
   const result = calculate({ distance: 42.195, targetValue: [4, 0, 0], startValue: [23, 50, 0] }, t);
   const card = createPaceImage(result, { kind: 'card', startText: '23:50:00', t });
   const band = createPaceImage(result, { kind: 'band', t });

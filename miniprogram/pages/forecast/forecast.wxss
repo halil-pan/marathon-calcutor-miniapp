@@ -50,4 +50,10 @@
 .forecast-result .label { margin-bottom: 0; }
 .forecast-time { display: block; margin-top: 8rpx; font-size: 64rpx; font-weight: 700; }
 .error { display: block; margin-top: 8rpx; color: var(--error-ink); }
-.apply { margin-top: 12rpx; }
+.apply { width: 100%; min-height: 44px; margin-top: 12rpx; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.line picker { flex: 1; min-width: 0; }
+.compact { flex: none; padding-inline: 14rpx; }
+.score { color: var(--accent); font-size: 38rpx; font-weight: 700; }
+.baseline-form { margin-top: 24rpx; }
+.equivalent { padding: 12rpx 0; border-bottom: 1px solid var(--rule); }
