@@ -7,9 +7,17 @@ function texts(image) {
   return image.labels.map(label => label.text);
 }
 
+function bandPoints(image) {
+  return texts(image).filter(value => /^(?:\d+(?:\.\d+)?|半程|终点)$/.test(value));
+}
+
+function bandTimes(image) {
+  return image.labels.filter(label => label.align === 'right' && label.family === 'monospace').map(label => label.text);
+}
+
 function assertFits(image) {
-  assert.ok(image.width <= 1365);
-  assert.ok(image.height <= 1365);
+  assert.ok(image.width <= 2048);
+  assert.ok(image.height <= 2048);
   for (const { x, y, width, height } of image.rectangles) {
     assert.ok(x >= 0 && y >= 0 && x + width <= image.width + 1e-8 && y + height <= image.height);
   }
@@ -42,30 +50,67 @@ test('card selects existing key rows and preserves full-marathon halfway and ove
   assertFits(card);
 });
 
-test('wristband uses only the matching time column and preserves the short course rows', () => {
-  const result = calculate({ distance: 10, targetValue: [0, 45, 0] });
+test('wristband exports a vertical marathon table at the agreed print ratio', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0] };
+  const result = calculate(input);
   const band = createPaceImage(result, { kind: 'band' });
+  assert.deepEqual([band.width, band.height], [200, 1424]);
   assertFits(band);
-  assert.ok(!texts(band).includes('到达时刻'));
-  assert.deepEqual(texts(band).filter(value => /^\d+$/.test(value)), result.rows.map(row => row.km));
-  assert.deepEqual(texts(band).filter(value => value.includes(':')), result.rows.map(row => row.time));
+  const points = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, '半程', 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, '终点'];
+  assert.deepEqual(bandPoints(band), points.map(String));
+  const expected = points.map(point => point === '半程' ? result.halfway : point === '终点' ? result.rows.at(-1) : result.rows[point - 1]);
+  assert.deepEqual(bandTimes(band), expected.map(row => row.time.replace(/^0/, '')));
+  assert.ok(band.labels.every(label => label.y - label.size / 2 >= 72 && label.y + label.size / 2 < 1360));
+  assert.ok(band.rectangles.some(({ y, width, height }) => y === 1360 && width === 6 && height === 1));
+  for (const text of ['全马配速计划', '4:00:00', '均配 05:41 / km', '公里', '累计用时']) {
+    assert.ok(texts(band).includes(text));
+  }
+  const overnight = calculate({ ...input, startValue: [22, 0, 0] });
+  assert.deepEqual(createPaceImage(overnight, { kind: 'band', startText: '22:00:00' }), band);
+});
 
-  const full = calculate({ distance: 42.195, targetValue: [4, 0, 0], startValue: [22, 0, 0], keySplits: true });
-  const arrivalBand = createPaceImage(full, { kind: 'band', startText: '22:00:00' });
-  assertFits(arrivalBand);
-  assert.ok(texts(arrivalBand).includes('到达时刻'));
-  assert.ok(!texts(arrivalBand).includes('累计用时'));
-  assert.deepEqual(texts(arrivalBand).filter(value => value.includes(':')), full.rows.map(row => row.finishTime));
+test('short and half marathon wristbands retain their checkpoints and use the same print size', () => {
+  for (const [distance, points] of [[0.0001, []], [5, [1, 2, 3, 4]], [21.0975, [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]]]) {
+    const result = calculate({ distance, targetValue: [4, 0, 0] });
+    const band = createPaceImage(result, { kind: 'band' });
+    assert.deepEqual([band.width, band.height], [200, 1424]);
+    assertFits(band);
+    assert.deepEqual(bandPoints(band), [...points.map(String), '终点']);
+    assert.equal(bandTimes(band).at(-1), '4:00:00');
+  }
+});
+
+test('both formats include the selected custom checkpoints and finish in order', () => {
+  const input = { distance: 42.195, targetValue: [4, 0, 0], startValue: [22, 0, 0] };
+  const checkpointUnits = Array.from({ length: 19 }, (_, i) => 75000 + i * 15000).concat(210975);
+  const result = calculate({ ...input, checkpointUnits });
+  const card = createPaceImage(result, { kind: 'card', startText: '22:00:00' });
+  const band = createPaceImage(result, { kind: 'band', startText: '22:00:00' });
+  assertFits(card);
+  assertFits(band);
+  assert.deepEqual([band.width, band.height], [200, 1424]);
+  assert.ok(texts(card).includes('自定义检查点'));
+  assert.deepEqual(texts(card).filter(value => /^\d+(?:\.\d+)?$/.test(value)), result.rows.map(row => row.km));
+  assert.ok(texts(card).includes('次日 02:00:00'));
+  assert.deepEqual(bandPoints(band), [...result.rows.slice(0, -1).map(row => row.km === '21.0975' ? '半程' : row.km), '终点']);
+  assert.deepEqual(bandTimes(band), result.rows.map(row => row.time.replace(/^0/, '')));
+  const fallback = createPaceImage(calculate({ ...input, checkpointUnits: [] }), { kind: 'card' });
+  assert.ok(texts(fallback).includes('关键分段'));
+  assert.ok(texts(fallback).includes('21.0975'));
 });
 
 test('both formats retain all 200 key rows for 1000 km inside the canvas limit', () => {
   const result = calculate({ distance: 1000, targetValue: [23, 59, 59], startValue: [23, 59, 59] });
-  for (const kind of ['card', 'band']) {
-    const image = createPaceImage(result, { kind, startText: '23:59:59' });
-    assertFits(image);
-    assert.deepEqual(texts(image).filter(value => /^\d+$/.test(value)),
-      result.rows.filter(row => Number(row.km) % 5 === 0).map(row => row.km));
-  }
+  const card = createPaceImage(result, { kind: 'card', startText: '23:59:59' });
+  const band = createPaceImage(result, { kind: 'band' });
+  const keyRows = result.rows.filter(row => Number(row.km) % 5 === 0);
+  assertFits(card);
+  assertFits(band);
+  assert.deepEqual(texts(card).filter(value => /^\d+$/.test(value)), keyRows.map(row => row.km));
+  assert.deepEqual(bandPoints(band), [...keyRows.slice(0, -1).map(row => row.km), '终点']);
+  assert.deepEqual(bandTimes(band), keyRows.map(row => row.time.replace(/^0/, '')));
+  assert.ok(texts(band).includes('1000 km · 1/9'));
+  assert.ok(texts(band).includes('1000 km · 9/9'));
 });
 
 test('drawing fills the canvas and uses system fonts, with no drawing plan for an error', () => {
@@ -83,4 +128,7 @@ test('drawing fills the canvas and uses system fonts, with no drawing plan for a
   assert.equal(canvas.height, image.height);
   assert.equal(fonts.length, image.labels.length);
   assert.ok(fonts.every(font => /^(bold )?\d+px sans-serif$/.test(font)));
+  fonts.length = 0;
+  drawPaceImage(canvas, createPaceImage(result, { kind: 'band' }));
+  assert.ok(fonts.includes('bold 26px monospace'));
 });

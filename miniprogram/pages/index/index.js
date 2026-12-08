@@ -386,20 +386,28 @@ Page({
     else wx.showToast({ title: '收藏更新失败，请重试', icon: 'none' });
   },
   async onExportImage() {
+    if (this._exporting) return;
+    if (this._pendingDistance !== undefined) this.updateCalculation();
     const result = this._result;
-    if (!result?.ok || this._exporting) return;
+    if (!result?.ok) return;
     const { startText } = this.data;
+    const input = calculationInput(this.data);
     const entrancePath = sharePath(this.sharePlan().query);
-    const imageResult = this.data.splitMode === 'custom'
-      ? calculate({ ...calculationInput(this.data), checkpointUnits: undefined, keySplits: result.distanceKm > 10 })
-      : result;
     this._exporting = true;
     let failureMessage = '出图失败，请重试';
     try {
       const { tapIndex: format } = await wx.showActionSheet({ itemList: ['配速卡片', '配速手环'] });
-      const image = createPaceImage(imageResult, { kind: format === 0 ? 'card' : 'band', startText });
+      const kind = format === 0 ? 'card' : 'band';
+      // The visible key splits may omit 2 km points. Use the same plan to get full kilometer rows.
+      const imageResult = kind === 'band' && !result.customSplits
+        ? calculate({ ...input, checkpointUnits: undefined })
+        : result;
+      const image = createPaceImage(imageResult, { kind, startText });
       const filePath = await this.exportPaceImage(image);
-      const { tapIndex: action } = await wx.showActionSheet({ itemList: ['保存到相册', '转发图片'] });
+      const { tapIndex: action } = await wx.showActionSheet({
+        ...(kind === 'band' && { alertText: '每条建议按 25 × 178 毫米打印' }),
+        itemList: ['保存到相册', '转发图片']
+      });
       if (action === 0) {
         failureMessage = '保存失败，请重试';
         await this.savePaceImage(filePath);

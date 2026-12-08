@@ -289,7 +289,7 @@ test('copied short custom plan uses the selected pace and preserves the fraction
   assert.equal(formatPacePlan({ ...input, distance: '2.' }), '');
 });
 
-function loadCalculatorPage(query) {
+function loadCalculatorPage(query, wxOverrides) {
   const file = require.resolve('../miniprogram/pages/index/index.js');
   const timers = new Map();
   const viewCallbacks = [];
@@ -306,7 +306,8 @@ function loadCalculatorPage(query) {
       setStorageSync() {},
       onAppShow() {},
       offAppShow() {},
-      pageScrollTo(options) { scrollRequests.push({ ...options }); }
+      pageScrollTo(options) { scrollRequests.push({ ...options }); },
+      ...wxOverrides
     },
     setTimeout(callback, delay) {
       assert.equal(delay, 180);
@@ -394,6 +395,47 @@ test('checkpoint editing rejects invalid or repeated points and shares the same 
   assert.equal(page.data.splitMode, 'custom');
   assert.equal(page.data.rows.length, 10);
   assert.doesNotMatch(page.onShareTimeline().query, /points=/);
+});
+
+test('the export button uses custom checkpoints or a complete 2 km marathon wristband', async () => {
+  let format;
+  const savedImages = [];
+  const printHints = [];
+  const { page } = loadCalculatorPage({}, {
+    async showActionSheet({ itemList, alertText }) {
+      if (itemList[0] === '配速卡片') return { tapIndex: format };
+      printHints.push(alertText);
+      return { tapIndex: 0 };
+    },
+    async saveImageToPhotosAlbum({ filePath }) { savedImages.push(filePath); },
+    showToast({ title }) { assert.equal(title, '已保存到相册'); }
+  });
+  page.onSplitChange({ currentTarget: { dataset: { split: 'custom' } } });
+  for (const value of ['7.5', '30', '35']) page.onAddCheckpoint({ detail: { value } });
+  const images = [];
+  page.exportPaceImage = async image => {
+    images.push(image);
+    return `image-${images.length}.png`;
+  };
+
+  for (format of [0, 1]) await page.onExportImage();
+  page.onSplitChange({ currentTarget: { dataset: { split: 'key' } } });
+  page.onStrategyChange({ currentTarget: { dataset: { strategy: 'negative' } } });
+  page.onTimeChange({ currentTarget: { dataset: { kind: 'delta' } }, detail: { value: [2, 0] } });
+  assert.ok(!page.data.rows.some(row => row.km === '2'));
+  await page.onExportImage();
+
+  assert.deepEqual(savedImages, ['image-1.png', 'image-2.png', 'image-3.png']);
+  assert.deepEqual(printHints, [undefined, '每条建议按 25 × 178 毫米打印', '每条建议按 25 × 178 毫米打印']);
+  const [card, customBand, marathonBand] = images.map(image => image.labels.map(({ text }) => text));
+  const distances = labels => labels.filter(text => /^(?:\d+(?:\.\d+)?|半程|终点)$/.test(text));
+  assert.ok(card.includes('配速卡片'));
+  assert.deepEqual(distances(card), ['7.5', '30', '35', '42.195']);
+  assert.ok(customBand.includes('全马配速计划'));
+  assert.deepEqual(distances(customBand), ['7.5', '30', '35', '终点']);
+  assert.equal(distances(marathonBand).length, 23);
+  assert.deepEqual(distances(marathonBand).slice(0, 3), ['2', '4', '6']);
+  assert.ok(marathonBand.includes('2:01:00'), 'export reflects the page pacing strategy');
 });
 
 test('checkpoint snapshots survive last-state and favorites restore while an older plan still loads', () => {
