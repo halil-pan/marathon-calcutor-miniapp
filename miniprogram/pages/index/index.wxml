@@ -81,6 +81,8 @@
     </view>
   </view>
 
+  <button id="open-forecast" class="text-button" hover-class="control-hover" bindtap="onOpenForecast">用已有成绩估算</button>
+
   <view class="start-row">
     <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
       <view class="text-button">

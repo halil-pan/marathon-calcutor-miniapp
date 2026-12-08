@@ -127,6 +127,20 @@ Page({
     const value = timeFromSeconds(Number(seconds));
     this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice() });
   },
+  onOpenForecast() {
+    const { distance } = calculationInput(this.data);
+    const { error } = parseDistance(distance);
+    if (error) {
+      wx.showToast({ title: error, icon: 'none' });
+      return;
+    }
+    wx.navigateTo({
+      url: `/pages/forecast/forecast?distance=${encodeURIComponent(distance)}`,
+      events: {
+        applyTarget: seconds => this.updateCalculation({ targetValue: timeFromSeconds(seconds), mode: 'target' })
+      }
+    });
+  },
   onSplitChange(event) {
     this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
   },
@@ -176,6 +190,7 @@ Page({
     this._result = result;
     const finish = result.rows[result.rows.length - 1];
     this.setData(Object.assign({}, patch, {
+      ...(patch.targetValue && { targetPickerValue: state.targetValue.slice() }),
       targetPresets: targetPresets[state.distanceIndex],
       selectedTargetSeconds: targetSeconds,
       selectedPaceSeconds: paceSeconds,
