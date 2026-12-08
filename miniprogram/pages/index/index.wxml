@@ -139,12 +139,28 @@
   <block wx:if="{{finishDuration}}">
     <view class="split-heading">
       <text class="section-title">分段明细</text>
-      <view wx:if="{{canChooseSplits}}" class="options split-options">
-        <button id="split-key" class="choice {{keySplits ? 'selected' : ''}}" hover-class="control-hover" data-split="key" bindtap="onSplitChange">关键分段</button>
-        <button id="split-kilometers" class="choice {{keySplits ? '' : 'selected'}}" hover-class="control-hover" data-split="kilometers" bindtap="onSplitChange">逐公里</button>
+      <view class="options split-options">
+        <button id="split-key" class="choice {{splitMode === 'key' ? 'selected' : ''}}" hover-class="control-hover" data-split="key" bindtap="onSplitChange">关键分段</button>
+        <button id="split-kilometers" class="choice {{splitMode === 'kilometers' ? 'selected' : ''}}" hover-class="control-hover" data-split="kilometers" bindtap="onSplitChange">逐公里</button>
+        <button id="split-custom" class="choice {{splitMode === 'custom' ? 'selected' : ''}}" hover-class="control-hover" data-split="custom" bindtap="onSplitChange">自定义</button>
       </view>
     </view>
     <view wx:if="{{splitLimitText}}" id="split-limit" class="split-limit meta" aria-role="status">{{splitLimitText}}</view>
+    <view wx:if="{{splitMode === 'custom'}}" class="checkpoint-editor">
+      <view class="checkpoint-input-row">
+        <input id="checkpoint-input" class="input" type="digit" value="{{checkpointDraft}}" placeholder="检查点（公里）" placeholder-class="input-placeholder" aria-label="检查点公里数" confirm-type="done" bindinput="onCheckpointInput" bindconfirm="onAddCheckpoint" />
+        <button id="add-checkpoint" class="choice" hover-class="control-hover" bindtap="onAddCheckpoint">添加</button>
+      </view>
+      <view wx:if="{{checkpointError}}" id="checkpoint-error" class="strategy-error" aria-role="alert">{{checkpointError}}</view>
+      <view wx:if="{{checkpoints.length}}" class="checkpoint-list">
+        <button wx:for="{{checkpoints}}" wx:key="units" class="choice checkpoint-chip {{item.active ? '' : 'checkpoint-inactive'}}" hover-class="control-hover" data-units="{{item.units}}" aria-label="删除 {{item.km}} 公里检查点" bindtap="onRemoveCheckpoint">
+          <text class="numeric">{{item.km}} km</text>
+          <text wx:if="{{!item.active}}" class="meta">不在赛程内</text>
+          <text aria-hidden="true">×</text>
+        </button>
+      </view>
+      <view wx:if="{{keySplits}}" id="checkpoint-fallback" class="checkpoint-fallback meta" aria-role="status">暂无有效检查点，显示关键分段。</view>
+    </view>
     <view class="route">
       <text class="meta route-caption">{{startText ? '预计到达时刻' : '累计用时'}}</text>
       <view class="route-axis">
@@ -174,7 +190,7 @@
         <text class="km numeric">{{item.km}}</text>
         <text wx:if="{{item.km === finishDistance}}" class="split-label">终点</text>
         <text wx:elif="{{isFullMarathon && item.km === '21.0975'}}" class="split-label">半程</text>
-        <text wx:if="{{keySplits}}" class="split-subtext">本段 {{item.segmentKm}} km</text>
+        <text wx:if="{{keySplits || splitMode === 'custom'}}" class="split-subtext">本段 {{item.segmentKm}} km</text>
       </view>
       <view class="segment-pace">
         <text class="numeric">{{item.segmentPaceText}}</text>

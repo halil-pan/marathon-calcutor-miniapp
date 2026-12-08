@@ -1,4 +1,4 @@
-const { calculate, secondsFromTime } = require('./pace');
+const { calculate, normalizeCheckpointUnits, secondsFromTime } = require('./pace');
 
 const VERSION = 1;
 const LAST_STATE_KEY = 'pace-plan:last-state';
@@ -7,11 +7,13 @@ const MAX_FAVORITES = 10;
 const MAX_NAME_LENGTH = 24;
 const WRITE_INTERVAL = 400;
 const distances = [5, 10, 21.0975, 42.195];
+const splitModes = ['key', 'kilometers', 'custom'];
 
 function snapshotState(state) {
-  const { distanceIndex, customDistance, mode, targetValue, paceValue, startValue, splitSelection } = state;
+  const { distanceIndex, customDistance, mode, targetValue, paceValue, startValue, splitSelection, checkpointUnits } = state;
   return {
     distanceIndex, customDistance, mode, splitSelection,
+    ...(Array.isArray(checkpointUnits) && { checkpointUnits: normalizeCheckpointUnits(checkpointUnits) }),
     targetValue: targetValue.slice(),
     paceValue: paceValue.slice(),
     startValue: startValue && startValue.slice()
@@ -23,7 +25,7 @@ function validState(state) {
   const { distanceIndex, customDistance, mode, targetValue, paceValue, startValue, splitSelection } = state;
   if (!Number.isInteger(distanceIndex) || distanceIndex < 0 || distanceIndex > distances.length ||
       typeof customDistance !== 'string' || !/^\d*(?:\.\d*)?$/.test(customDistance) || customDistance.length > 9 ||
-      !['target', 'pace'].includes(mode) || !['', 'key', 'kilometers'].includes(splitSelection) ||
+      !['target', 'pace'].includes(mode) || (splitSelection !== '' && !splitModes.includes(splitSelection)) ||
       ![targetValue, paceValue, ...(startValue === null ? [] : [startValue])]
         .every(value => Number.isInteger(secondsFromTime(value)))) return false;
 
@@ -100,4 +102,4 @@ function createPlanStorage(api) {
   };
 }
 
-module.exports = { createPlanStorage, snapshotState, distances, MAX_FAVORITES, MAX_NAME_LENGTH };
+module.exports = { createPlanStorage, snapshotState, distances, splitModes, MAX_FAVORITES, MAX_NAME_LENGTH };

@@ -242,7 +242,7 @@
 }
 .favorite-delete { width: auto; flex-shrink: 0; }
 
-.split-heading { margin-bottom: 18rpx; }
+.split-heading { margin-bottom: 18rpx; flex-wrap: wrap; }
 .split-limit { margin-bottom: 14rpx; }
 .split-options {
   gap: 4rpx;
@@ -258,8 +258,17 @@
   border: 0;
   border-radius: 40rpx;
   color: var(--muted);
+  white-space: nowrap;
 }
 .split-options .selected { color: var(--selected-ink); }
+.checkpoint-editor { margin-bottom: 22rpx; }
+.checkpoint-input-row, .checkpoint-list { display: flex; gap: 8rpx; }
+.checkpoint-input-row .input { flex: 1; min-width: 0; margin: 0; }
+.checkpoint-input-row .choice { width: auto; flex-shrink: 0; }
+.checkpoint-list { flex-wrap: wrap; margin-top: 10rpx; }
+.checkpoint-chip { width: auto; min-height: 62rpx; font-size: 22rpx; border-color: var(--edge); }
+.checkpoint-inactive { color: var(--muted); }
+.checkpoint-fallback { margin-top: 10rpx; }
 .route {
   margin-bottom: 22rpx;
   padding: 22rpx;

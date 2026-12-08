@@ -3,6 +3,7 @@ const DISTANCE_SCALE = 10000;
 const MAX_DISTANCE_KM = 1000;
 const MAX_TARGET_SECONDS = 86399;
 const MARATHON_UNITS = 421950;
+const MAX_CHECKPOINTS = 20;
 const STRATEGY_LABELS = { even: '均匀配速', negative: '负分段', positive: '正分段' };
 const PACE_TOLERANCES = [0, 3, 5, 10];
 
@@ -48,7 +49,15 @@ function formatArrival(seconds) {
   return (days ? `次日 ` : '') + formatDuration(rounded % 86400);
 }
 
-function splitUnits(finish, keySplits) {
+function normalizeCheckpointUnits(points, finish = MAX_DISTANCE_KM * DISTANCE_SCALE) {
+  return [...new Set(points.filter(units => Number.isInteger(units) && units > 0 && units < finish))]
+    .sort((a, b) => a - b)
+    .slice(0, MAX_CHECKPOINTS);
+}
+
+function splitUnits(finish, keySplits, points) {
+  if (points?.length) return [...points, finish];
+  if (points) keySplits = true;
   const step = (keySplits ? 5 : 1) * DISTANCE_SCALE;
   const splits = [];
   for (let units = step; units < finish; units += step) splits.push(units);
@@ -60,7 +69,7 @@ function splitUnits(finish, keySplits) {
   return splits;
 }
 
-function calculate({ distance, targetValue, paceValue, startValue, keySplits = false,
+function calculate({ distance, targetValue, paceValue, startValue, keySplits = false, checkpointUnits,
   strategy = 'even', deltaSeconds = 0, paceTolerance = 0 } = {}) {
   const parsed = parseDistance(distance);
   const byPace = paceValue !== undefined;
@@ -118,7 +127,8 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
   const paceRangeText = tolerance ? `${formatPace(minPace)} ~ ${formatPace(maxPace)}` : '';
   let previousUnits = 0;
   let previousNumerator = 0;
-  const rows = splitUnits(parsed.units, keySplits).map(units => {
+  const points = Array.isArray(checkpointUnits) ? normalizeCheckpointUnits(checkpointUnits, parsed.units) : undefined;
+  const rows = splitUnits(parsed.units, keySplits, points).map(units => {
     const elapsedNumerator = elapsedNumeratorAt(units);
     const segmentUnits = units - previousUnits;
     const segmentPace = (elapsedNumerator - previousNumerator) * DISTANCE_SCALE / (inputDistanceUnits * segmentUnits);
@@ -138,7 +148,7 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
     secondHalfTime: formatDuration(targetSeconds - halfElapsed)
   };
   return { ok: true, error: '', distanceKm, targetSeconds, paceSeconds, paceText: formatPace(paceSeconds),
-    paceRangeText, rows, halfway, pacing };
+    paceRangeText, rows, halfway, pacing, customSplits: Boolean(points?.length) };
 }
 
 function formatPacePlan(input, { includeSegmentPace = Boolean(input.paceTolerance) } = {}) {
@@ -149,7 +159,7 @@ function formatPacePlan(input, { includeSegmentPace = Boolean(input.paceToleranc
   const finish = rows[rows.length - 1];
   const hasStart = Boolean(finish.finishTime);
   const lines = [
-    `配速计划 · ${distanceKm} 公里`,
+    `配速计划 · ${distanceKm} 公里${result.customSplits ? ' · 自定义分段' : ''}`,
     `平均配速 ${paceText} / 公里`,
     `完赛用时 ${finish.time}`
   ];
@@ -173,4 +183,5 @@ function formatPacePlan(input, { includeSegmentPace = Boolean(input.paceToleranc
 }
 
 module.exports = { calculate, parseDistance, secondsFromTime, timeFromSeconds, formatDuration,
-  formatPace, formatPacePlan, MAX_TARGET_SECONDS, PACE_TOLERANCES };
+  formatPace, formatPacePlan, normalizeCheckpointUnits, DISTANCE_SCALE, MAX_CHECKPOINTS,
+  MAX_TARGET_SECONDS, PACE_TOLERANCES };
