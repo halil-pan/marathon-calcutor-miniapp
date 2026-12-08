@@ -142,13 +142,19 @@
   color: var(--muted);
 }
 .mode-options .selected { border-color: var(--accent); color: var(--ink); }
-.target-presets { margin-top: 18rpx; }
-.target-presets .choice {
+.target-presets, .pace-presets { margin-top: 18rpx; }
+.target-presets .choice, .pace-presets .choice {
   min-width: 94rpx;
   min-height: 58rpx;
   border-radius: 36rpx;
   padding: 0 12rpx;
   font-size: 22rpx;
+}
+.pace-presets .choice {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  white-space: nowrap;
 }
 .control-hover { opacity: .72; }
 .picker-value, .input {

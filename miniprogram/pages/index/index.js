@@ -1,8 +1,10 @@
-const { calculate, formatDuration, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
+const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
 const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
 const distances = [5, 10, 21.0975, 42.195];
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
   .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
+const pacePresets = [270, 300, 330, 360, 390, 420]
+  .map(seconds => ({ seconds, label: formatPace(seconds).replace(/^0/, '') }));
 const defaultTargetValue = [4, 0, 0];
 const defaultStartPickerValue = [7, 0, 0];
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
@@ -64,7 +66,9 @@ Page({
     startPickerValue: defaultStartPickerValue.slice(),
     splitSelection: '',
     targetPresets: [],
+    pacePresets,
     selectedTargetSeconds: 0,
+    selectedPaceSeconds: 0,
     distanceText: '',
     targetText: '',
     startText: '',
@@ -98,8 +102,14 @@ Page({
   },
   onModeChange(event) {
     const mode = event.currentTarget.dataset.mode;
-    if (mode === this.data.mode) return;
+    const previousMode = this.data.mode;
+    if (mode === previousMode) return;
     const patch = { mode };
+    // Keep the original input when returning from an unedited, rounded conversion.
+    if (mode === this._modeSource) {
+      this.updateCalculation(patch);
+      return;
+    }
     const result = this._result;
     if (result.ok) {
       const seconds = mode === 'pace' ? Math.round(result.paceSeconds) : result.targetSeconds;
@@ -110,10 +120,12 @@ Page({
       }
     }
     this.updateCalculation(patch);
+    if (patch[`${mode}Value`]) this._modeSource = previousMode;
   },
-  onTargetPreset(event) {
-    const value = timeFromSeconds(Number(event.currentTarget.dataset.seconds));
-    this.updateCalculation({ targetValue: value, targetPickerValue: value.slice() });
+  onTimePreset(event) {
+    const { kind, seconds } = event.currentTarget.dataset;
+    const value = timeFromSeconds(Number(seconds));
+    this.updateCalculation({ [`${kind}Value`]: value, [`${kind}PickerValue`]: value.slice() });
   },
   onSplitChange(event) {
     this.updateCalculation({ splitSelection: event.currentTarget.dataset.split });
@@ -149,6 +161,9 @@ Page({
   },
   dismissKeyboard() { wx.hideKeyboard(); },
   updateCalculation(patch = {}) {
+    if (patch.targetValue || patch.paceValue || patch.distanceIndex !== undefined || patch.customDistance !== undefined) {
+      this._modeSource = undefined;
+    }
     const state = Object.assign({}, this.data, patch);
     const input = calculationInput(state);
     const presetDistance = distances[state.distanceIndex];
@@ -156,15 +171,17 @@ Page({
     const canChooseSplits = distanceKm > 5;
     const keySplits = canChooseSplits && (state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10);
     const targetSeconds = secondsFromTime(state.targetValue);
+    const paceSeconds = secondsFromTime(state.paceValue);
     const result = calculate({ ...input, keySplits });
     this._result = result;
     const finish = result.rows[result.rows.length - 1];
     this.setData(Object.assign({}, patch, {
       targetPresets: targetPresets[state.distanceIndex],
       selectedTargetSeconds: targetSeconds,
+      selectedPaceSeconds: paceSeconds,
       distanceText: presetDistance > 10 ? `${presetDistance} 公里` : '',
       targetText: formatDuration(targetSeconds),
-      paceInputText: formatDuration(secondsFromTime(state.paceValue)),
+      paceInputText: formatDuration(paceSeconds),
       startText: state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '',
       error: result.error,
       paceText: result.paceText,
