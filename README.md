@@ -16,6 +16,7 @@ miniprogram/              唯一交付源码目录
   pages/index/            配速计算首页
   pages/forecast/         VDOT 成绩估算页
   pages/training/         基于本机基准成绩的训练配速页
+  pages/workouts/         单次训练示例
   utils/pace.js           纯 JavaScript 计算模块
   utils/forecast.js       纯 JavaScript 成绩估算模块
   utils/storage.js        本机计划缓存、收藏与基准成绩
@@ -93,9 +94,11 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 | 小程序，VDOT 40.012 | 6:07–6:38 | 5:26 | 5:05 | 4:41 | 4:25 |
 | [Issue #15 记录的 V.O2 对照](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/15) | 6:07–6:43 | 5:27 | 5:06 | 4:42 | 4:27 |
 
+从「训练配速」打开「单次训练示例」，可查看 30 分钟轻松跑、40 分钟持续阈值跑和 38 分钟间歇跑。间歇跑有 4 组 3 分钟 I 跑，在组间慢跑 2 分钟，共恢复 3 次，最后一组后接放松。可以先浏览示例，再保存基准成绩显示个人配速。各段的 E、T、I 配速与训练配速页一致，组间慢跑可按体感放慢。[V.O2 轻松跑](https://news.vdoto2.com/2025/06/how-to-approach-easy-runs/) · [阈值跑](https://news.vdoto2.com/2025/06/get-the-most-out-of-your-threshold-training/) · [间歇跑](https://news.vdoto2.com/2025/07/how-to-effectively-improve-your-vo2max/)
+
 ## 界面语言
 
-首页上方「语言 / Language」可选择跟随微信、简体中文或 English，手动选择会保存在本机。跟随微信时，中文环境显示简体中文，其余语言环境显示英语。首页、成绩估算、训练配速、校验提示、复制文本、分享标题、配速卡片和配速手环使用当前语言。分享链接携带计划参数，打开后按接收方的语言显示。自定义距离和检查点接受小数点或小数逗号，距离单位为公里。
+首页上方「语言 / Language」可选择跟随微信、简体中文或 English，手动选择会保存在本机。跟随微信时，中文环境显示简体中文，其余语言环境显示英语。首页、成绩估算、训练配速、单次训练示例、校验提示、复制文本、分享标题、配速卡片和配速手环使用当前语言。分享链接携带计划参数，打开后按接收方的语言显示。自定义距离和检查点接受小数点或小数逗号，距离单位为公里。
 
 页面词条集中在 `miniprogram/i18n/`。配速计算的中文默认词条在 `miniprogram/utils/pace.js` 中，微信 AI 独立分包也复用该文件。添加词条时，两个语言版本的参数名须一致。
 

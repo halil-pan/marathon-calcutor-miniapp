@@ -15,6 +15,13 @@ FACES = {
     "Sans": {"Regular": "400", "Medium": "500", "Bold": "700"},
     "Mono": {"Regular": "400", "Bold": "700"},
 }
+WORKOUT_REGULAR_MESSAGES = {
+    "workoutsTitle", "workoutExperienced", "workoutMainTime", "workoutTotalTime", "workoutRecoveryHint",
+}
+WORKOUT_BOLD_MESSAGES = {
+    "workoutTitleE", "workoutTitleT", "workoutTitleI", "workoutMinutes", "workoutRepeats",
+    "workoutWarmup", "workoutRecovery", "workoutCooldown",
+}
 
 
 def verified_bytes(file, entry):
@@ -71,20 +78,31 @@ def main():
     sfnt.USE_ZOPFLI = True
     manifest = json.loads((assets / "manifest.json").read_text())
     entries = {entry["file"]: entry for entry in manifest["fonts"]}
-    ui = ''.join(
+    ui = '\n'.join(
         file.read_text()
-        for folder in ("pages", "utils", "i18n")
+        for folder in ("pages", "utils")
         for file in (ROOT / folder).rglob("*")
         if file.suffix in (".wxml", ".js")
     )
+    i18n = '\n'.join(file.read_text() for file in (ROOT / "i18n").glob("*.js")).splitlines()
+
+    def sans_glyphs(omit):
+        # Only include the new workout messages in the weights used by their controls.
+        return printable_glyphs(ui + '\n'.join(
+            line for line in i18n if line.strip().split(":", 1)[0] not in omit
+        ))
+
+    mono = " 0123456789.:km"
     glyphs = {
-        "Sans": printable_glyphs(ui),
-        "Mono": " 0123456789.:km",
+        "Sans": {
+            "Regular": sans_glyphs(WORKOUT_BOLD_MESSAGES),
+            "Medium": printable_glyphs(homepage_medium_text()),
+            "Bold": sans_glyphs(WORKOUT_REGULAR_MESSAGES),
+        },
+        "Mono": {"Regular": mono, "Bold": mono},
     }
-    medium_glyphs = printable_glyphs(homepage_medium_text())
     faces = [
-        make_face(assets, entries[f"ttf/Hampe{family}-{style}.ttf"], family, style,
-                  medium_glyphs if family == "Sans" and style == "Medium" else glyphs[family])
+        make_face(assets, entries[f"ttf/Hampe{family}-{style}.ttf"], family, style, glyphs[family][style])
         for family, styles in FACES.items() for style in styles
     ]
     location = ROOT / "assets" / "hampe"

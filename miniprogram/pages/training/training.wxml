@@ -9,6 +9,8 @@
     <button id="training-edit-baseline" class="edit-baseline" hover-class="control-hover" bindtap="onEditBaseline">{{baseline ? m.trainingEdit : m.trainingAdd}}</button>
   </view>
 
+  <button id="open-workouts" class="edit-baseline workouts-link" hover-class="control-hover" bindtap="onOpenWorkouts">{{m.workoutsTitle}}</button>
+
   <text wx:if="{{rangeNote}}" id="training-range" class="meta range-note">{{rangeNote}}</text>
   <view wx:for="{{rows}}" wx:key="type" class="pace-row">
     <text class="pace-type" aria-hidden="true">{{item.type}}</text>

@@ -1,5 +1,5 @@
-const { DISTANCE_SCALE } = require('./pace');
-const { equivalentSeconds, paceAtOxygenCost } = require('./forecast');
+const { DISTANCE_SCALE, formatPace } = require('./pace');
+const { equivalentSeconds, paceAtOxygenCost, racePerformance } = require('./forecast');
 
 const MARATHON = 421950;
 const MILE = 1.609344 * DISTANCE_SCALE;
@@ -20,4 +20,19 @@ function trainingPaces(vdot) {
   };
 }
 
-module.exports = { trainingPaces, MIN_TRAINING_VDOT, MAX_TRAINING_VDOT };
+function trainingForBaseline(baseline) {
+  const vdot = baseline ? racePerformance(baseline.distanceKm, baseline.seconds).vdot : null;
+  const paces = trainingPaces(vdot);
+  return {
+    vdot,
+    paces: paces && {
+      E: `${formatPace(paces.E.fast)}–${formatPace(paces.E.slow)}`,
+      M: formatPace(paces.M),
+      T: formatPace(paces.T),
+      I: formatPace(paces.I),
+      R: formatPace(paces.R)
+    }
+  };
+}
+
+module.exports = { trainingPaces, trainingForBaseline, MIN_TRAINING_VDOT, MAX_TRAINING_VDOT };

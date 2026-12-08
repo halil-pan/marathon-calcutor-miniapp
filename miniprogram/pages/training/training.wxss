@@ -25,6 +25,7 @@
   justify-content: center;
 }
 .edit-baseline::after { border: 0; }
+.workouts-link { background: var(--page); }
 .control-hover { opacity: .72; }
 .range-note { margin-top: 24rpx; }
 .pace-row {

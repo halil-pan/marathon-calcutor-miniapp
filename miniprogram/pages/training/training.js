@@ -1,6 +1,5 @@
-const { racePerformance } = require('../../utils/forecast');
-const { trainingPaces, MIN_TRAINING_VDOT, MAX_TRAINING_VDOT } = require('../../utils/training-paces');
-const { formatDuration, formatPace } = require('../../utils/pace');
+const { trainingForBaseline, MIN_TRAINING_VDOT, MAX_TRAINING_VDOT } = require('../../utils/training-paces');
+const { formatDuration } = require('../../utils/pace');
 const { createRaceBaselineStorage } = require('../../utils/storage');
 const { messagesFor, createTranslator } = require('../../i18n/index');
 
@@ -11,8 +10,7 @@ Page({
     const locale = getApp().languageSettings.getLocale();
     const m = messagesFor(locale);
     const baseline = createRaceBaselineStorage(wx).load();
-    const vdot = baseline ? racePerformance(baseline.distanceKm, baseline.seconds).vdot : null;
-    const paces = trainingPaces(vdot);
+    const { vdot, paces } = trainingForBaseline(baseline);
     this.setData({
       m,
       baseline: baseline && { ...baseline, time: formatDuration(baseline.seconds), vdot: vdot.toFixed(3) },
@@ -20,7 +18,7 @@ Page({
         type,
         title: m[`training${type}`],
         description: m[`training${type}Use`],
-        pace: type === 'E' ? `${formatPace(pace.fast)}–${formatPace(pace.slow)}` : formatPace(pace)
+        pace
       })) : [],
       rangeNote: baseline && !paces ? createTranslator(locale)('trainingRange', {
         min: MIN_TRAINING_VDOT, max: MAX_TRAINING_VDOT
@@ -31,5 +29,9 @@ Page({
 
   onEditBaseline() {
     wx.navigateTo({ url: '/pages/forecast/forecast?mode=baseline' });
+  },
+
+  onOpenWorkouts() {
+    wx.navigateTo({ url: '/pages/workouts/workouts' });
   }
 });
