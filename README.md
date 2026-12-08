@@ -60,6 +60,7 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 - 分段区概览显示起点与终点，全马另显示半程。设置起跑时刻后显示预计到达时刻，清除后显示累计用时。半马和全马默认列出关键分段，也可切换到逐公里。每行从原始输入独立计算并四舍五入到秒。
 - 本机自动记住最近一次有效输入。可将当前计划命名收藏，最多保存 10 份。点击收藏名称恢复该计划，也可单独删除。收到带配速参数的入口时，优先显示其中的计划。
 - 点击结果区的「复制配速计划」，将距离、平均配速、完赛用时和分段复制成纯文本。超过 10 公里时固定复制关键分段，已填起跑时刻时同时复制各分段的预计到达时刻。
+- 点击「分享计划」或右上角菜单，将计划转发给微信好友，也可以从菜单发到朋友圈。分享标题随结果更新，卡片带入同一距离、计算模式、用时或配速、起跑时刻和分段方式。
 - 页面跟随微信日夜主题，随包加载 Hampe Sans 和 Hampe Mono 字体子集。更新页面文案后可用 FontTools 运行 `python3 scripts/build-hampe-fonts.py <Hachure 的 assets/fonts/hampe 目录>` 重新生成子集。字体授权位于 [miniprogram/assets/hampe](miniprogram/assets/hampe/)。
 
 ## 微信 AI 开发模式

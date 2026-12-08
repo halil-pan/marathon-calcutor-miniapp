@@ -28,10 +28,13 @@
           <text id="finish-arrival" class="result-secondary numeric">{{finishArrival}}</text>
         </view>
       </view>
-      <button id="copy-plan" class="choice copy-plan" hover-class="control-hover" bindtap="onCopyPlan">
-        <view class="copy-icon" aria-hidden="true"></view>
-        <text>复制配速计划</text>
-      </button>
+      <view class="result-actions">
+        <button id="copy-plan" class="choice result-action" hover-class="control-hover" bindtap="onCopyPlan">
+          <view class="copy-icon" aria-hidden="true"></view>
+          <text>复制配速计划</text>
+        </button>
+        <button id="share-plan" class="choice result-action" hover-class="control-hover" open-type="share">分享计划</button>
+      </view>
     </view>
   </view>
   <view wx:elif="{{error}}" id="error" class="result result-error" aria-role="alert">{{error}}</view>

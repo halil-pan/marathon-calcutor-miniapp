@@ -1,5 +1,6 @@
 const { calculate, formatDuration, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds, MAX_TARGET_SECONDS } = require('../../utils/pace');
 const { createPlanStorage, snapshotState, distances, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
+const pagePath = 'pages/index/index';
 const distanceOptions = ['5 公里', '10 公里', '半马', '全马', '自定义'];
 const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 270], []]
   .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
@@ -94,11 +95,14 @@ Page({
       favorites: this._planStorage.loadFavorites()
     });
     this._onAppShow = ({ path, query: incoming = {} }) => {
-      if (path !== 'pages/index/index') return;
+      if (path !== pagePath) return;
       const plan = pacePlanPatch(incoming);
       if (plan) this.updateCalculation(restorePlanPatch(plan));
     };
     wx.onAppShow(this._onAppShow);
+  },
+  onShow() {
+    wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
   },
   onHide() {
     this._planStorage.flushLastState();
@@ -160,6 +164,33 @@ Page({
   },
   onClearStart() {
     this.updateCalculation({ startValue: null, startPickerValue: defaultStartPickerValue.slice() });
+  },
+  onShareAppMessage() {
+    const { title, query } = this.sharePlan();
+    return { title, path: `/${pagePath}${query ? '?' + query : ''}` };
+  },
+  onShareTimeline() {
+    return this.sharePlan();
+  },
+  sharePlan() {
+    const result = this._result;
+    if (!result?.ok) return { title: '马拉松配速计算器', query: '' };
+    const { distanceIndex, mode, startValue, splitSelection, keySplits, finishDuration } = this.data;
+    const parameters = {
+      pacePlan: 1,
+      distanceKm: result.distanceKm,
+      mode,
+      seconds: secondsFromTime(this.data[`${mode}Value`]),
+      split: splitSelection || (keySplits ? 'key' : 'kilometers')
+    };
+    if (startValue) parameters.startSeconds = secondsFromTime(startValue);
+    const query = Object.entries(parameters).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
+    const distance = distanceIndex === distances.length ? `${result.distanceKm} 公里` : distanceOptions[distanceIndex];
+    const pace = `${result.paceText} / 公里`;
+    const title = mode === 'pace'
+      ? `${distance} ${pace} → 完赛 ${finishDuration}`
+      : `${distance} ${finishDuration} → 平均配速 ${pace}`;
+    return { title, query };
   },
   onSaveFavorite() {
     if (!this._result.ok) return;

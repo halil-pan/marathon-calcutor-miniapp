@@ -169,12 +169,16 @@
 .keyboard-button { flex-shrink: 0; }
 .text-button { justify-content: flex-start; padding: 0; background: transparent; color: var(--accent); }
 .secondary-button { color: var(--muted); padding-left: 14rpx; }
-.copy-plan {
-  display: inline-flex;
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 21rpx;
+}
+.result-action {
   width: auto;
   min-height: 66rpx;
   padding: 0 19rpx;
-  margin-top: 21rpx;
   border: 1px solid var(--card-edge);
   border-radius: 48rpx;
   background: var(--card-button);
