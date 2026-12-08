@@ -232,6 +232,8 @@
 .custom-detail { margin-top: 4rpx; }
 .keyboard-button { flex-shrink: 0; }
 .text-button { justify-content: flex-start; padding: 0; background: transparent; color: var(--accent); }
+.running-tools { display: flex; flex-wrap: wrap; column-gap: 28rpx; }
+.running-tools .text-button { min-height: 44px; }
 .secondary-button { color: var(--muted); padding-left: 14rpx; }
 .result-actions {
   display: flex;

@@ -15,6 +15,7 @@ miniprogram/              唯一交付源码目录
   i18n/                  简体中文、英语词条与语言偏好
   pages/index/            配速计算首页
   pages/forecast/         VDOT 成绩估算页
+  pages/training/         基于本机基准成绩的训练配速页
   utils/pace.js           纯 JavaScript 计算模块
   utils/forecast.js       纯 JavaScript 成绩估算模块
   utils/storage.js        本机计划缓存、收藏与基准成绩
@@ -79,9 +80,22 @@ NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
 - 配速手环是窄长表格，顶部显示完赛用时和平均配速，每行显示公里点和累计用时。10 公里内默认每公里一行，超过 10 公里至全马按每 2 公里一行，更长距离按每 5 公里一行。全马另标半程，超长路线会在一张图里排入多条带编号的手环。每条可按宽 25 毫米、长 178 毫米等比打印，适配约 17 厘米腕围，末端含 8 毫米粘贴留白。预计到达时刻可在配速卡片中查看。
 - 页面跟随微信日夜主题，随包加载 Hampe Sans 和 Hampe Mono 字体子集。更新页面文案后，可在装有 FontTools 和 Zopfli 的 Python 环境运行 `python3 scripts/build-hampe-fonts.py <Hachure 的 assets/fonts/hampe 目录>` 重新生成子集。字体授权位于 [miniprogram/assets/hampe](miniprogram/assets/hampe/)。
 
+## 训练配速
+
+从首页进入「训练配速」，页面会用本机基准成绩重新计算 VDOT。可以从该页录入、替换或清除基准，返回后会读取最新保存结果。
+
+训练配速支持 VDOT 30～85，范围参考《Daniels’ Running Formula》第 4 版第 5 章。小程序用第 4 章的训练强度区间选择默认值，按 Daniels–Gilbert 氧耗公式反解强度对应的配速。E 采用 VDOT 的 63%～70%，T 采用 88%，I 采用 97.5%。M 使用等效全马配速，R 使用等效 1 英里配速，按短距离重复跑执行。共享计算模块 `utils/training-paces.js` 输出未取整的秒/公里，界面按整秒显示，E 按从快到慢排列。[书籍与章节](https://us.humankinetics.com/products/daniels-running-formula-4th-edition) · [V.O2 训练强度说明](https://news.vdoto2.com/2022/06/getting-to-know-your-pacing-needs/)
+
+低于 39 仍使用同一连续公式。V.O2 对低于 39 的配速有专门调整，公告举例 VDOT 35 的 E 配速约为每公里 6:35～7:14，本项目同分数为 6:47～7:22。[V.O2 低 VDOT 公告](https://news.vdoto2.com/2019/08/updated-vdot-paces-39-for-greater-accuracy/)
+
+| 10 公里 50:00 | E | M | T | I | R |
+| --- | --- | --- | --- | --- | --- |
+| 小程序，VDOT 40.012 | 6:07–6:38 | 5:26 | 5:05 | 4:41 | 4:25 |
+| [Issue #15 记录的 V.O2 对照](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/15) | 6:07–6:43 | 5:27 | 5:06 | 4:42 | 4:27 |
+
 ## 界面语言
 
-首页上方「语言 / Language」可选择跟随微信、简体中文或 English，手动选择会保存在本机。跟随微信时，中文环境显示简体中文，其余语言环境显示英语。首页、成绩估算、校验提示、复制文本、分享标题、配速卡片和配速手环使用当前语言。分享链接携带计划参数，打开后按接收方的语言显示。自定义距离和检查点接受小数点或小数逗号，距离单位为公里。
+首页上方「语言 / Language」可选择跟随微信、简体中文或 English，手动选择会保存在本机。跟随微信时，中文环境显示简体中文，其余语言环境显示英语。首页、成绩估算、训练配速、校验提示、复制文本、分享标题、配速卡片和配速手环使用当前语言。分享链接携带计划参数，打开后按接收方的语言显示。自定义距离和检查点接受小数点或小数逗号，距离单位为公里。
 
 页面词条集中在 `miniprogram/i18n/`。配速计算的中文默认词条在 `miniprogram/utils/pace.js` 中，微信 AI 独立分包也复用该文件。添加词条时，两个语言版本的参数名须一致。
 

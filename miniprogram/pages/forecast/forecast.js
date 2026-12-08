@@ -38,6 +38,7 @@ Page({
     raceDate: '',
     today: '',
     baseline: null,
+    baselineOnly: false,
     targetDistance: '',
     target: null,
     equivalents: [],
@@ -45,14 +46,14 @@ Page({
     vdot: '',
     sourceError: ''
   },
-  onLoad({ distance = '' } = {}) {
+  onLoad({ distance = '', mode } = {}) {
     const locale = getApp().languageSettings.getLocale();
     this._storage = createRaceBaselineStorage(wx);
     const baseline = this._storage.load();
     const now = new Date();
     const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
       .map(value => String(value).padStart(2, '0')).join('-');
-    const patch = { ...languagePatch(locale), targetDistance: distance, today };
+    const patch = { ...languagePatch(locale), targetDistance: distance, baselineOnly: mode === 'baseline', today };
     if (baseline) {
       const preset = distances.indexOf(baseline.distanceKm);
       const customDistance = preset < 0 ? String(baseline.distanceKm) : '';
@@ -72,7 +73,8 @@ Page({
   onShow() {
     const locale = getApp().languageSettings.getLocale();
     if (locale !== this.data.locale) this.updateForecast(languagePatch(locale));
-    wx.setNavigationBarTitle({ title: this.data.m.forecastTitle });
+    const { baselineOnly, m } = this.data;
+    wx.setNavigationBarTitle({ title: baselineOnly ? m.myBaseline : m.forecastTitle });
   },
   onSourceDistanceChange(event) {
     const sourceDistanceIndex = Number(event.currentTarget.dataset.index);
@@ -140,7 +142,8 @@ Page({
     const seconds = secondsFromTime(state.sourceValue);
     const race = state.sourceValue ? racePerformance(sourceDistance, seconds, t) : parseDistance(sourceDistance, t);
     this._race = race.vdot ? race : null;
-    const equivalents = this._race ? distances.map((distance, index) => ({
+    const showEquivalents = this._race && !state.baselineOnly;
+    const equivalents = showEquivalents ? distances.map((distance, index) => ({
       ...displayResult(equivalentTime(race, distance, t)),
       label: state.sourceOptions[index]
     })) : [];
@@ -149,7 +152,7 @@ Page({
       sourceText: seconds ? formatDuration(seconds) : '',
       sourceError: race.error || '',
       vdot: this._race ? race.vdot.toFixed(3) : '',
-      target: this._race ? displayResult(equivalentTime(race, state.targetDistance, t)) : null,
+      target: showEquivalents ? displayResult(equivalentTime(race, state.targetDistance, t)) : null,
       equivalents,
       hasExtrapolation: equivalents.some(result => result.extrapolated)
     });

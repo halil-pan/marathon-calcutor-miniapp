@@ -282,6 +282,9 @@ Page({
       }
     });
   },
+  onOpenTraining() {
+    wx.navigateTo({ url: '/pages/training/training' });
+  },
   onStrategyChange(event) {
     this.updateCalculation({ strategy: event.currentTarget.dataset.strategy });
   },

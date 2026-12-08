@@ -6,15 +6,24 @@ const MAX_RACE_UNITS = 421950;
 const MIN_RACE_SECONDS = 210;
 const MAX_RACE_SECONDS = 12600;
 const defaultText = createTranslator('zh-CN');
+const OXYGEN_OFFSET = -4.6;
+const OXYGEN_LINEAR = 0.182258;
+const OXYGEN_QUADRATIC = 0.000104;
 
 // Daniels–Gilbert: speed in metres per minute, duration in minutes.
 function vdotAt(units, seconds) {
   const minutes = seconds / 60;
   const speed = units / (DISTANCE_SCALE / 1000) / minutes;
-  const oxygenCost = -4.6 + 0.182258 * speed + 0.000104 * speed ** 2;
+  const oxygenCost = OXYGEN_OFFSET + OXYGEN_LINEAR * speed + OXYGEN_QUADRATIC * speed ** 2;
   const fraction = 0.8 + 0.1894393 * Math.exp(-0.012778 * minutes)
     + 0.2989558 * Math.exp(-0.1932605 * minutes);
   return oxygenCost / fraction;
+}
+
+function paceAtOxygenCost(oxygenCost) {
+  const speed = (Math.sqrt(OXYGEN_LINEAR ** 2 + 4 * OXYGEN_QUADRATIC * (oxygenCost - OXYGEN_OFFSET))
+    - OXYGEN_LINEAR) / (2 * OXYGEN_QUADRATIC);
+  return 60000 / speed;
 }
 
 function racePerformance(distance, seconds, t = defaultText) {
@@ -30,24 +39,25 @@ function racePerformance(distance, seconds, t = defaultText) {
   return { units, seconds, vdot };
 }
 
+// Return the unrounded time so callers can round a duration or a pace once.
+function equivalentSeconds(vdot, units) {
+  let low = 0.5;
+  let high = MAX_TARGET_SECONDS + 0.5;
+  if (vdotAt(units, low) < vdot || vdotAt(units, high) >= vdot) return null;
+  while (high - low > 0.000001) {
+    const middle = (low + high) / 2;
+    if (vdotAt(units, middle) > vdot) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
 function equivalentTime(race, distance, t = defaultText) {
   const { units, error } = parseDistance(distance, t);
   if (error) return { error };
-  let seconds = race.seconds;
-  if (units !== race.units) {
-    // Search over all times that still round to a duration accepted by the home page.
-    let low = 0.5;
-    let high = MAX_TARGET_SECONDS + 0.5;
-    if (vdotAt(units, low) < race.vdot || vdotAt(units, high) >= race.vdot) {
-      return { error: t('forecastTimeError') };
-    }
-    while (high - low > 0.000001) {
-      const middle = (low + high) / 2;
-      if (vdotAt(units, middle) > race.vdot) low = middle;
-      else high = middle;
-    }
-    seconds = Math.round((low + high) / 2);
-  }
+  const equivalent = units === race.units ? race.seconds : equivalentSeconds(race.vdot, units);
+  if (equivalent === null) return { error: t('forecastTimeError') };
+  const seconds = Math.round(equivalent);
   return {
     seconds,
     paceSeconds: seconds * DISTANCE_SCALE / units,
@@ -56,4 +66,4 @@ function equivalentTime(race, distance, t = defaultText) {
   };
 }
 
-module.exports = { racePerformance, equivalentTime };
+module.exports = { racePerformance, equivalentTime, equivalentSeconds, paceAtOxygenCost };

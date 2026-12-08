@@ -3,6 +3,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 from io import BytesIO
 from pathlib import Path
 
@@ -45,6 +46,24 @@ def make_face(asset_directory, entry, family, style, text):
     return [name, FACES[family][style], base64.b85encode(output.getvalue()).decode("ascii")]
 
 
+def homepage_medium_text():
+    # Only homepage buttons and the start picker use Sans 500.
+    home = (ROOT / "pages/index/index.wxml").read_text()
+    controls = ''.join(re.findall(r'<button\b.*?</button>|<view class="text-button">.*?</view>', home, re.S))
+    i18n_helpers = (ROOT / "i18n/index.js").read_text()
+    keys = set(re.findall(r"\b(?:m|messages)\.(\w+)", controls + i18n_helpers))
+    keys.update(("evenPace", "negativeSplit", "positiveSplit"))
+    return controls + i18n_helpers + "0123456789:" + ''.join(
+        line for catalog in ("en.js", "zh-CN.js")
+        for line in (ROOT / "i18n" / catalog).read_text().splitlines()
+        if line.strip().split(":", 1)[0] in keys
+    )
+
+
+def printable_glyphs(text):
+    return ''.join(sorted({char for char in text if char.isprintable()}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("asset_directory", type=Path, help="Hachure assets/fonts/hampe directory")
@@ -59,11 +78,13 @@ def main():
         if file.suffix in (".wxml", ".js")
     )
     glyphs = {
-        "Sans": ''.join(sorted({char for char in ui if char.isprintable()})),
+        "Sans": printable_glyphs(ui),
         "Mono": " 0123456789.:km",
     }
+    medium_glyphs = printable_glyphs(homepage_medium_text())
     faces = [
-        make_face(assets, entries[f"ttf/Hampe{family}-{style}.ttf"], family, style, glyphs[family])
+        make_face(assets, entries[f"ttf/Hampe{family}-{style}.ttf"], family, style,
+                  medium_glyphs if family == "Sans" and style == "Medium" else glyphs[family])
         for family, styles in FACES.items() for style in styles
     ]
     location = ROOT / "assets" / "hampe"

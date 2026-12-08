@@ -1,0 +1,24 @@
+<view class="training">
+  <view class="baseline-card">
+    <block wx:if="{{baseline}}">
+      <view class="score-heading"><text>VDOT</text><text id="training-vdot" class="score numeric">{{baseline.vdot}}</text></view>
+      <text class="meta">{{m.myBaseline}}</text>
+      <text id="training-baseline" class="baseline-race"><text class="numeric">{{baseline.distanceKm}}</text> {{m.km}} · <text class="numeric">{{baseline.time}}</text>{{baseline.date ? ' · ' + baseline.date : ''}}</text>
+    </block>
+    <text wx:else id="training-empty">{{m.trainingEmpty}}</text>
+    <button id="training-edit-baseline" class="edit-baseline" hover-class="control-hover" bindtap="onEditBaseline">{{baseline ? m.trainingEdit : m.trainingAdd}}</button>
+  </view>
+
+  <text wx:if="{{rangeNote}}" id="training-range" class="meta range-note">{{rangeNote}}</text>
+  <view wx:for="{{rows}}" wx:key="type" class="pace-row">
+    <text class="pace-type" aria-hidden="true">{{item.type}}</text>
+    <view class="pace-copy">
+      <text class="pace-title">{{item.title}}</text>
+      <text class="meta">{{item.description}}</text>
+    </view>
+    <view class="pace-value">
+      <text id="training-pace-{{item.type}}" class="numeric">{{item.pace}}</text>
+      <text class="meta">{{m.perKm}}</text>
+    </view>
+  </view>
+</view>

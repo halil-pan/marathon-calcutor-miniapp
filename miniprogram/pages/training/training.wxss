@@ -1,0 +1,42 @@
+.training { padding: 22rpx 40rpx calc(36rpx + env(safe-area-inset-bottom)); }
+.baseline-card {
+  padding: 22rpx;
+  border: 1px solid var(--rule);
+  border-radius: 22rpx;
+  background: var(--route);
+}
+.score-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8rpx; }
+.score { font-size: 38rpx; font-weight: 700; color: var(--accent); }
+.meta { display: block; font-size: max(12px, 22rpx); color: var(--muted); }
+.baseline-race { display: block; margin-top: 4rpx; }
+.edit-baseline {
+  margin: 18rpx 0 0;
+  padding: 10rpx 14rpx;
+  min-height: 44px;
+  border: 1px solid var(--selected-edge);
+  border-radius: 14rpx;
+  background: var(--selected);
+  color: var(--selected-ink);
+  font-size: 26rpx;
+  line-height: 1.25;
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.edit-baseline::after { border: 0; }
+.control-hover { opacity: .72; }
+.range-note { margin-top: 24rpx; }
+.pace-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12rpx;
+  padding: 24rpx 0;
+  border-bottom: 1px solid var(--rule);
+}
+.pace-type { width: 40rpx; text-align: center; color: var(--accent); font-weight: 700; }
+.pace-copy { overflow-wrap: anywhere; }
+.pace-title { display: block; margin-bottom: 4rpx; font-weight: 700; }
+.pace-value { text-align: right; white-space: nowrap; font-weight: 700; }
+.pace-value .meta { font-weight: 400; }

@@ -27,17 +27,19 @@
   <block wx:if="{{vdot}}">
     <view class="field forecast-result">
       <view class="line"><text>VDOT</text><text id="vdot" class="score numeric">{{vdot}}</text></view>
-      <text class="label hint">{{m.targetDistance}} <text class="numeric">{{targetDistance}}</text> {{m.km}}</text>
-      <block wx:if="{{target.time}}">
-        <text id="forecast-time" class="forecast-time numeric">{{target.time}}</text>
-        <text id="forecast-pace">{{m.averagePace}} <text class="numeric">{{target.pace}}</text> {{m.perKm}}</text>
-        <text wx:if="{{target.extrapolated}}" id="target-extrapolated" class="meta hint">{{m.extrapolated}}</text>
-        <button id="apply-forecast" class="choice selected apply" hover-class="control-hover" bindtap="onUseTarget">{{m.useTarget}}</button>
+      <block wx:if="{{!baselineOnly}}">
+        <text class="label hint">{{m.targetDistance}} <text class="numeric">{{targetDistance}}</text> {{m.km}}</text>
+        <block wx:if="{{target.time}}">
+          <text id="forecast-time" class="forecast-time numeric">{{target.time}}</text>
+          <text id="forecast-pace">{{m.averagePace}} <text class="numeric">{{target.pace}}</text> {{m.perKm}}</text>
+          <text wx:if="{{target.extrapolated}}" id="target-extrapolated" class="meta hint">{{m.extrapolated}}</text>
+          <button id="apply-forecast" class="choice selected apply" hover-class="control-hover" bindtap="onUseTarget">{{m.useTarget}}</button>
+        </block>
+        <text wx:else id="target-error" class="error" aria-role="alert">{{target.error}}</text>
       </block>
-      <text wx:else id="target-error" class="error" aria-role="alert">{{target.error}}</text>
     </view>
 
-    <view class="field">
+    <view wx:if="{{!baselineOnly}}" class="field">
       <text class="label">{{m.equivalentTimes}}</text>
       <view wx:for="{{equivalents}}" wx:key="label" class="line equivalent">
         <text>{{item.label}}</text>
@@ -46,7 +48,7 @@
       <text wx:if="{{hasExtrapolation}}" class="meta hint">{{m.extrapolationNote}}</text>
     </view>
   </block>
-  <text class="meta hint">{{m.forecastNote}}</text>
+  <text wx:if="{{!baselineOnly}}" class="meta hint">{{m.forecastNote}}</text>
 
   <view wx:if="{{vdot}}" class="baseline-form">
     <view class="line">

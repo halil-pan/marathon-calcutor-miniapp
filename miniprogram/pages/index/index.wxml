@@ -108,7 +108,10 @@
     </view>
   </view>
 
-  <button id="open-forecast" class="text-button" hover-class="control-hover" bindtap="onOpenForecast">{{m.openForecast}}</button>
+  <view class="running-tools">
+    <button id="open-forecast" class="text-button" hover-class="control-hover" bindtap="onOpenForecast">{{m.openForecast}}</button>
+    <button id="open-training" class="text-button" hover-class="control-hover" bindtap="onOpenTraining">{{m.trainingTitle}}</button>
+  </view>
 
   <view wx:if="{{mode === 'target'}}" class="field">
     <view class="field-heading">
