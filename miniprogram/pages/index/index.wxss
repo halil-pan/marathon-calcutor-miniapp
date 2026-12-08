@@ -196,6 +196,24 @@
 .start-row .text-button { min-height: 74rpx; font-size: 22rpx; }
 .start-time { color: var(--ink); font-weight: 700; }
 
+.favorites { margin-bottom: 24rpx; }
+.favorites-heading, .favorite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.favorites-heading .choice { width: auto; }
+.favorite-row { border-bottom: 1px solid var(--rule); }
+.favorite-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.favorite-delete { width: auto; flex-shrink: 0; }
+
 .split-heading { margin-bottom: 18rpx; }
 .split-options {
   gap: 4rpx;

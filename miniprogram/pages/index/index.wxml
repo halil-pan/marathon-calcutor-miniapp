@@ -88,6 +88,17 @@
     <button wx:if="{{startText}}" id="clear-start" class="text-button secondary-button" hover-class="control-hover" bindtap="onClearStart">清除</button>
   </view>
 
+  <view class="favorites">
+    <view class="favorites-heading">
+      <text class="section-title">收藏计划</text>
+      <button id="save-favorite" class="choice" disabled="{{!finishDuration}}" hover-class="control-hover" bindtap="onSaveFavorite">收藏当前</button>
+    </view>
+    <view wx:for="{{favorites}}" wx:key="updatedAt" class="favorite-row">
+      <button class="text-button favorite-name" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onLoadFavorite">{{item.name}}</button>
+      <button class="text-button secondary-button favorite-delete" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onDeleteFavorite" aria-label="删除{{item.name}}">删除</button>
+    </view>
+  </view>
+
   <block wx:if="{{finishDuration}}">
     <view class="split-heading">
       <text class="section-title">分段明细</text>
