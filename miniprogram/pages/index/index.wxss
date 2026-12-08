@@ -215,6 +215,7 @@
 .strategy-error { margin-top: 8rpx; color: var(--error-ink); font-size: 22rpx; }
 
 .split-heading { margin-bottom: 18rpx; }
+.split-limit { margin-bottom: 14rpx; }
 .split-options {
   gap: 4rpx;
   padding: 3rpx;

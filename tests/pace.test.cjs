@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
+const { runInNewContext } = require('node:vm');
 const { calculate, formatPace, formatPacePlan, parseDistance } = require('../miniprogram/utils/pace');
 const run = (distance, targetValue, startValue = [8, 0, 0]) => calculate({ distance, targetValue, startValue });
 
@@ -251,4 +254,108 @@ test('copied short custom plan uses the selected pace and preserves the fraction
   assert.match(plan, /\n1 公里  00:06:00 \/ 00:06:00\n2 公里  00:12:00 \/ 00:12:00\n/);
   assert.match(plan, /终点 2\.5 公里  00:15:00 \/ 00:15:00$/);
   assert.equal(formatPacePlan({ ...input, distance: '2.' }), '');
+});
+
+function loadCalculatorPage() {
+  const file = require.resolve('../miniprogram/pages/index/index.js');
+  const timers = new Map();
+  const viewCallbacks = [];
+  const updates = [];
+  let nextTimer = 0;
+  let definition;
+  runInNewContext(readFileSync(file, 'utf8'), {
+    require: createRequire(file),
+    Page: page => { definition = page; },
+    setTimeout(callback, delay) {
+      assert.equal(delay, 180);
+      timers.set(++nextTimer, callback);
+      return nextTimer;
+    },
+    clearTimeout: id => timers.delete(id)
+  });
+  const page = {
+    ...definition,
+    data: structuredClone(definition.data),
+    setData(patch, callback) {
+      updates.push(patch);
+      for (const [key, value] of Object.entries(patch)) {
+        const row = /^rows\[(\d+)\]$/.exec(key);
+        if (row) this.data.rows[Number(row[1])] = value;
+        else this.data[key] = key === 'rows' ? value.slice() : value;
+      }
+      if (callback) viewCallbacks.push(callback);
+    }
+  };
+  const flushTimers = () => {
+    for (const [id, callback] of timers) {
+      timers.delete(id);
+      callback();
+    }
+  };
+  const flushView = () => {
+    while (viewCallbacks.length) viewCallbacks.shift()();
+  };
+  page.onLoad();
+  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+  page.onSplitChange({ currentTarget: { dataset: { split: 'kilometers' } } });
+  return { page, updates, flushTimers, flushView };
+}
+
+const putDistance = (page, value) => page.onCustomInput({ detail: { value } });
+
+test('long distance input debounces and falls back to existing key rows in batches', () => {
+  const { page, updates, flushTimers, flushView } = loadCalculatorPage();
+  updates.length = 0;
+  for (const value of ['1', '10', '100', '1000']) putDistance(page, value);
+  assert.equal(updates.length, 0);
+  flushTimers();
+  assert.equal(page.data.keySplits, true);
+  assert.match(page.data.splitLimitText, /超过 300 行.*5 公里/);
+  assert.equal(page.data.rows.length, 50);
+  assert.equal(page.data.finishDistance, '1000');
+  assert.equal(page.data.finishDuration, '04:00:00');
+  flushView();
+  const expected = calculate({ distance: 1000, targetValue: [4, 0, 0], startValue: [7, 0, 0], keySplits: true });
+  assert.deepEqual(page.data.rows, expected.rows);
+  assert.deepEqual(updates.map(patch => patch.rows ? patch.rows.length : Object.keys(patch).length), [50, 50, 50, 50]);
+
+  updates.length = 0;
+  page.onTimeColumnChange({ currentTarget: { dataset: { kind: 'target' } }, detail: { column: 0, value: 3 } });
+  assert.deepEqual(Object.keys(updates[0]), ['targetPickerValue']);
+  assert.equal(page.data.finishDuration, '04:00:00');
+
+  putDistance(page, '300');
+  flushTimers();
+  flushView();
+  assert.equal(page.data.keySplits, false);
+  assert.equal(page.data.splitLimitText, '');
+  assert.equal(page.data.rows.length, 300);
+  assert.equal(page.data.rows.at(-1).time, '04:00:00');
+});
+
+test('switching distances, invalid input, and unload discard obsolete input and render callbacks', () => {
+  const { page, updates, flushTimers, flushView } = loadCalculatorPage();
+  putDistance(page, '300');
+  flushTimers();
+  putDistance(page, '300.');
+  flushTimers();
+  flushView();
+  assert.ok(page.data.error);
+  assert.equal(page.data.rows.length, 0);
+
+  putDistance(page, '12.345');
+  page.onDistanceChange({ currentTarget: { dataset: { index: 3 } } });
+  flushTimers();
+  assert.equal(page.data.finishDistance, '42.195');
+  page.onDistanceChange({ currentTarget: { dataset: { index: 4 } } });
+  assert.equal(page.data.customDistanceInitialValue, '12.345');
+
+  putDistance(page, '1000');
+  flushTimers();
+  putDistance(page, '990');
+  const beforeUnload = updates.length;
+  page.onUnload();
+  flushTimers();
+  flushView();
+  assert.equal(updates.length, beforeUnload);
 });

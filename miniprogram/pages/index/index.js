@@ -5,6 +5,9 @@ const targetPresets = [[25, 30, 35], [45, 50, 60], [90, 105, 120], [210, 240, 27
   .map(minutes => minutes.map(value => ({ seconds: value * 60, label: formatDuration(value * 60).slice(0, 5) })));
 const defaultTargetValue = [4, 0, 0];
 const defaultStartPickerValue = [7, 0, 0];
+const DISTANCE_DEBOUNCE_MS = 180;
+const MAX_KILOMETER_ROWS = 300;
+const SPLIT_BATCH_SIZE = 50;
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
 const strategyOptions = [
   { value: 'even', label: '均匀配速' },
@@ -95,11 +98,17 @@ Page({
     finishDistance: '',
     keySplits: false,
     canChooseSplits: false,
+    splitLimitText: '',
     isFullMarathon: false,
     rows: []
   },
   onLoad(query = {}) {
     this.updateCalculation(pacePlanPatch(query));
+  },
+  onUnload() {
+    clearTimeout(this._distanceTimer);
+    this._pendingDistance = undefined;
+    this._result = null;
   },
   onDistanceChange(event) {
     const distanceIndex = Number(event.currentTarget.dataset.index);
@@ -112,11 +121,14 @@ Page({
     this.updateCalculation(patch);
   },
   onCustomInput(event) {
-    this.updateCalculation({ customDistance: event.detail.value });
+    this._pendingDistance = event.detail.value;
+    clearTimeout(this._distanceTimer);
+    this._distanceTimer = setTimeout(() => this.updateCalculation(), DISTANCE_DEBOUNCE_MS);
   },
   onModeChange(event) {
     const mode = event.currentTarget.dataset.mode;
     if (mode === this.data.mode) return;
+    if (this._pendingDistance !== undefined) this.updateCalculation();
     const patch = { mode };
     const result = this._result;
     if (result.ok) {
@@ -174,16 +186,25 @@ Page({
   },
   dismissKeyboard() { wx.hideKeyboard(); },
   updateCalculation(patch = {}) {
+    clearTimeout(this._distanceTimer);
+    this._distanceTimer = undefined;
+    if (this._pendingDistance !== undefined) {
+      patch = { customDistance: this._pendingDistance, ...patch };
+      this._pendingDistance = undefined;
+    }
     const state = Object.assign({}, this.data, patch);
     const input = calculationInput(state);
     const presetDistance = distances[state.distanceIndex];
     const distanceKm = Number(input.distance);
     const canChooseSplits = distanceKm > 5;
-    const keySplits = canChooseSplits && (state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10);
+    const requestedKeySplits = state.splitSelection ? state.splitSelection === 'key' : distanceKm > 10;
+    const splitLimited = canChooseSplits && !requestedKeySplits && distanceKm > MAX_KILOMETER_ROWS;
+    const keySplits = canChooseSplits && (requestedKeySplits || splitLimited);
     const targetSeconds = secondsFromTime(state.targetValue);
     const result = calculate({ ...input, keySplits });
     this._result = result;
     const finish = result.rows[result.rows.length - 1];
+    const firstRows = result.rows.slice(0, SPLIT_BATCH_SIZE);
     this.setData(Object.assign({}, patch, {
       targetPresets: targetPresets[state.distanceIndex],
       selectedTargetSeconds: targetSeconds,
@@ -202,8 +223,18 @@ Page({
       finishDistance: finish ? finish.km : '',
       keySplits,
       canChooseSplits,
+      splitLimitText: splitLimited ? `逐公里超过 ${MAX_KILOMETER_ROWS} 行，已按 5 公里分段显示。` : '',
       isFullMarathon: Boolean(result.halfway),
-      rows: result.rows
-    }));
+      rows: firstRows
+    }), firstRows.length < result.rows.length ? () => this.appendSplitRows(result, firstRows.length) : undefined);
+  },
+  appendSplitRows(result, offset) {
+    if (result !== this._result) return;
+    const patch = {};
+    const end = Math.min(offset + SPLIT_BATCH_SIZE, result.rows.length);
+    for (let index = offset; index < end; index += 1) {
+      patch[`rows[${index}]`] = result.rows[index];
+    }
+    this.setData(patch, end < result.rows.length ? () => this.appendSplitRows(result, end) : undefined);
   }
 });
