@@ -1,12 +1,4 @@
 <view class="forecast">
-  <view wx:if="{{baseline}}" class="field forecast-result">
-    <text class="label">{{m.myBaseline}}</text>
-    <view class="line">
-      <text id="saved-baseline"><text class="numeric">{{baseline.distanceKm}}</text> {{m.km}} · <text class="numeric">{{baseline.time}}</text>{{baseline.date ? ' · ' + baseline.date : ''}}</text>
-      <button id="clear-baseline" class="choice compact" hover-class="control-hover" bindtap="onClearBaseline">{{m.remove}}</button>
-    </view>
-  </view>
-
   <view class="field">
     <text class="label">{{m.sourceDistance}}</text>
     <view class="options">
@@ -17,46 +9,51 @@
 
   <view class="field">
     <text class="label">{{m.sourceTime}}</text>
-    <picker id="source-time" mode="multiSelector" range="{{timeRanges}}" value="{{sourcePickerValue}}" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
-      <view class="picker-value"><text class="{{sourceText ? 'numeric' : ''}}">{{sourceText || m.selectTime}}</text><text class="meta">{{m.hms}}</text></view>
-    </picker>
+    <view class="duration-entry">
+      <input id="source-duration-input" class="duration-input numeric" value="{{sourceDraft}}" placeholder="50:00" placeholder-class="duration-placeholder" aria-label="{{m.sourceTime}}" maxlength="8" confirm-type="done" bindinput="onDurationInput" bindconfirm="onDurationCommit" bindblur="onDurationCommit" />
+      <picker id="source-time" mode="multiSelector" range="{{timeRanges}}" value="{{sourcePickerValue}}" aria-label="{{m.timePicker}}" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+        <view class="duration-picker"><view class="chevron" aria-hidden="true"></view></view>
+      </picker>
+    </view>
+    <text wx:if="{{sourceInputError}}" id="source-duration-error" class="duration-error" aria-role="alert">{{m.durationInputError}}</text>
   </view>
 
   <text wx:if="{{sourceError}}" id="forecast-error" class="error field" aria-role="alert">{{sourceError}}</text>
 
-  <block wx:if="{{vdot}}">
+  <block wx:if="{{vdot && !baselineOnly}}">
     <view class="field forecast-result">
       <view class="line"><text>VDOT</text><text id="vdot" class="score numeric">{{vdot}}</text></view>
-      <block wx:if="{{!baselineOnly}}">
-        <text class="label hint">{{m.targetDistance}} <text class="numeric">{{targetDistance}}</text> {{m.km}}</text>
-        <block wx:if="{{target.time}}">
-          <text id="forecast-time" class="forecast-time numeric">{{target.time}}</text>
-          <text id="forecast-pace">{{m.averagePace}} <text class="numeric">{{target.pace}}</text> {{m.perKm}}</text>
-          <text wx:if="{{target.extrapolated}}" id="target-extrapolated" class="meta hint">{{m.extrapolated}}</text>
-          <button id="apply-forecast" class="choice selected apply" hover-class="control-hover" bindtap="onUseTarget">{{m.useTarget}}</button>
-        </block>
-        <text wx:else id="target-error" class="error" aria-role="alert">{{target.error}}</text>
+      <text class="label hint">{{m.targetDistance}} <text class="numeric">{{targetDistance}}</text> {{m.km}}</text>
+      <block wx:if="{{target.time}}">
+        <text id="forecast-time" class="forecast-time numeric">{{target.time}}</text>
+        <text id="forecast-pace">{{m.averagePace}} <text class="numeric">{{target.pace}}</text> {{m.perKm}}</text>
+        <text wx:if="{{target.extrapolated}}" id="target-extrapolated" class="meta hint">{{m.extrapolated}}</text>
       </block>
-    </view>
-
-    <view wx:if="{{!baselineOnly}}" class="field">
-      <text class="label">{{m.equivalentTimes}}</text>
-      <view wx:for="{{equivalents}}" wx:key="label" class="line equivalent">
+      <text wx:else id="target-error" class="error" aria-role="alert">{{target.error}}</text>
+      <text class="label hint equivalent-heading">{{m.equivalentTimes}}</text>
+      <button wx:for="{{equivalents}}" wx:key="distanceKm" id="equivalent-{{index}}" class="choice equivalent {{item.selected ? 'selected' : ''}}" disabled="{{!item.seconds}}" aria-pressed="{{item.selected}}" hover-class="control-hover" data-index="{{index}}" bindtap="onSelectTarget">
         <text>{{item.label}}</text>
-        <text class="numeric">{{item.time}}<text wx:if="{{item.extrapolated}}"> *</text></text>
-      </view>
+        <text class="numeric">{{item.time || '–'}}<text wx:if="{{item.extrapolated}}"> *</text></text>
+      </button>
       <text wx:if="{{hasExtrapolation}}" class="meta hint">{{m.extrapolationNote}}</text>
+      <text class="meta hint">{{m.forecastNote}}</text>
+      <button id="apply-forecast" class="choice selected apply" disabled="{{!target.seconds}}" hover-class="control-hover" bindtap="onUseTarget">{{m.useTarget}}</button>
     </view>
   </block>
-  <text wx:if="{{!baselineOnly}}" class="meta hint">{{m.forecastNote}}</text>
 
-  <view wx:if="{{vdot}}" class="baseline-form">
-    <view class="line">
-      <picker id="race-date" mode="date" value="{{raceDate || today}}" end="{{today}}" bindchange="onDateChange">
-        <view class="picker-value">{{raceDate || m.raceDate}}</view>
-      </picker>
-      <button wx:if="{{raceDate}}" id="clear-race-date" class="choice compact" hover-class="control-hover" bindtap="onClearDate">{{m.clear}}</button>
-    </view>
-    <button id="save-baseline" class="choice apply" hover-class="control-hover" bindtap="onSaveBaseline">{{baseline ? m.replaceBaseline : m.saveBaseline}}</button>
+  <view wx:if="{{vdot || baseline || baselineOnly}}" class="baseline-form {{baselineOnly ? '' : 'forecast-result'}}">
+    <block wx:if="{{!baselineOnly}}">
+      <text class="label">{{m.trainingBaseline}}</text>
+      <text class="meta hint">{{m.trainingBaselineHint}}</text>
+      <view wx:if="{{baseline}}" class="line saved-race">
+        <view>
+          <text id="baseline-status" class="meta {{baselineIsCurrent ? 'is-saved' : ''}}" aria-role="status">{{baselineIsCurrent ? m.baselineSaved : m.savedRace}}</text>
+          <text id="saved-baseline" class="race-summary"><text class="numeric">{{baseline.distanceKm}}</text> {{m.km}} · <text class="numeric">{{baseline.time}}</text></text>
+        </view>
+        <button id="clear-baseline" class="choice compact clear-baseline" aria-label="{{m.removeBaseline}}" hover-class="control-hover" bindtap="onClearBaseline">{{m.remove}}</button>
+      </view>
+    </block>
+    <button wx:if="{{baselineOnly || (vdot && !baselineIsCurrent)}}" id="save-baseline" class="choice apply {{baselineOnly ? 'selected' : ''}}" disabled="{{!vdot}}" hover-class="control-hover" bindtap="onSaveBaseline">{{baselineOnly ? (fromWorkout ? m.saveAndReturnWorkout : m.saveAndViewPaces) : (baseline ? m.replaceBaseline : m.saveBaseline)}}</button>
+    <button wx:if="{{baselineOnly && baseline}}" id="clear-baseline" class="choice apply clear-baseline" hover-class="control-hover" bindtap="onClearBaseline">{{m.removeBaseline}}</button>
   </view>
 </view>

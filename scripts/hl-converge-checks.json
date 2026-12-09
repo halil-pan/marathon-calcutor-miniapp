@@ -8,15 +8,15 @@
     },
     {
       "name": "source-inventory",
-      "command": ["python3", "scripts/check-package.py", "--max-bytes", "406000"],
+      "command": ["python3", "scripts/check-package.py", "--max-bytes", "412000"],
       "cwd": ".",
       "timeoutMs": 60000
     }
   ],
   "manualChecks": [
     "开发者工具编译通过（根目录工程，基础库 3.18.2）",
-    "模拟器交互回归（距离/目标/配速/起跑时刻/分段切换）",
-    "窄屏布局：320×568 与 390 宽无横向溢出",
+    "模拟器交互回归（距离/目标/配速/高级设置折叠/分段 sheet/收藏 sheet）",
+    "窄屏布局：320×568 与 390 宽无横向溢出（结果卡四个动作按钮会换行）",
     "暗色主题（prefers-color-scheme: dark）可读性与对比度"
   ]
 }

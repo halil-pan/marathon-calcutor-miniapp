@@ -14,17 +14,29 @@ const automator = require('miniprogram-automator');
   mini.on('exception', e => exceptions.push(String(e.message || e)));
   let environment;
   try {
+    // Start from the documented defaults, not from whatever the tool kept from an earlier run.
+    await mini.callWxMethod('clearStorageSync');
     const page = await mini.reLaunch('/pages/index/index');
     const info = await mini.systemInfo();
     const tool = JSON.parse(await fs.readFile('/Applications/wechatwebdevtools.app/Contents/Resources/app.asar.unpacked/package.json', 'utf8'));
     environment = { toolVersion: tool.version, baseLibrary: info.SDKVersion, platform: info.platform,
       model: info.model, width: info.windowWidth, height: info.windowHeight, physicalDevice: false };
-    const get = async selector => {
-      await page.waitFor(selector);
-      const el = await page.$(selector);
-      assert.ok(el, selector + ' exists');
-      return el;
+    const until = async (predicate, label, timeout = 20000) => {
+      const end = Date.now() + timeout;
+      while (Date.now() < end) {
+        if (await predicate()) return;
+        await page.waitFor(150);
+      }
+      throw new Error('Timed out waiting for ' + label);
     };
+    const get = async selector => {
+      await until(async () => Boolean(await page.$('' + selector)), selector);
+      return page.$('' + selector);
+    };
+    // Wait on page data too: a selector inside a closed overlay never resolves, so it hangs.
+    const waitForData = (path, expected) => until(
+      () => page.data(path).then(value => JSON.stringify(value) === JSON.stringify(expected)),
+      `${path} === ${JSON.stringify(expected)}`);
     const screenshot = async name => {
       await page.waitFor(500);
       await mini.screenshot({ path: path.join(output, name + '.png') });
@@ -60,6 +72,19 @@ const automator = require('miniprogram-automator');
     await mini.pageScrollTo(0);
     await screenshot('home');
 
+    // Splits live in a bottom sheet now. Confirm the entry, the sheet and its header.
+    await tap('#open-splits');
+    await waitForData('splitOpen', true);
+    await page.waitFor(700);
+    assert.equal((await page.$$('.list-row')).length, 10);
+    assert.equal(await lastText('.km'), '42.195');
+    assert.equal(await lastText('.finish'), '11:00:00');
+    await screenshot('splits-sheet');
+    await tap('#close-splits');
+    await waitForData('splitOpen', false);
+    await page.waitFor(700);
+    steps.push({ name: 'splits-sheet-open-close', rows: 10 });
+
     await tap('#target-preset-12600');
     assert.equal(await page.data('targetText'), '03:30:00');
     await tap('#target-preset-14400');
@@ -73,16 +98,18 @@ const automator = require('miniprogram-automator');
     assert.ok(await page.$('#target-preset-3600'));
     await tap('#distance-4');
     assert.ok(await page.data('error'));
-    assert.equal((await page.$$('.list-row')).length, 0, 'empty distance hides stale rows');
+    assert.equal((await page.data('rows')).length, 0, 'empty distance hides stale rows');
     const input = await get('#custom-distance');
     await input.input('12.');
     await page.waitFor(() => page.data('customDistance').then(v => v === '12.'));
-    assert.equal(await input.value(), '12.');
+    // The field is deliberately uncontrolled (value binds customDistanceInitialValue), and base
+    // library 2.27.3 reports that bound attribute from Element.value(). Assert the bound state
+    // here and keep the DOM check for the remount below, which works on every base library.
+    assert.equal(await page.data('customDistance'), '12.');
     assert.ok(await page.data('error'));
-    assert.equal((await page.$$('.list-row')).length, 0);
+    assert.equal((await page.data('rows')).length, 0);
     await input.input('12.345');
     await page.waitFor(500);
-    assert.equal(await input.value(), '12.345');
     assert.equal(await page.data('customDistance'), '12.345');
     assert.equal(await page.data('error'), '');
     assert.equal(await page.data('targetText'), '04:00:00');
@@ -106,6 +133,11 @@ const automator = require('miniprogram-automator');
     await tap('#mode-target');
     assert.equal(await page.data('targetText'), '01:14:04');
     await select('#target-picker', [1, 23, 45]);
+    // The start-time controls now sit behind the collapsed advanced block.
+    assert.equal(await page.data('advancedOpen'), false);
+    assert.equal(await page.$('#start-picker'), null, 'collapsed advanced block hides the start picker');
+    await tap('#advanced-toggle');
+    assert.equal(await page.data('advancedOpen'), true);
     await tap('#clear-start');
     const startPicker = await get('#start-picker');
     await startPicker.trigger('columnchange', { column: 0, value: 23 });
@@ -117,13 +149,12 @@ const automator = require('miniprogram-automator');
     assert.deepEqual(await page.data('targetValue'), [1, 23, 45]);
     assert.deepEqual(await page.data('startValue'), [23, 59, 58]);
     assert.equal(await (await get('#pace')).text(), '06:47');
-    assert.equal(await lastText('.elapsed'), '01:23:45');
-    assert.equal(await lastText('.finish'), '次日 01:23:43');
+    assert.equal(await (await get('#route-finish-time')).text(), '次日 01:23:43');
     assert.equal(await (await get('#finish-arrival')).text(), '次日 01:23:43');
     await screenshot('inputs');
     await tap('#clear-start');
     assert.equal(await page.$('#finish-arrival'), null);
-    assert.equal((await page.$$('.finish')).length, 0);
+    assert.equal(await (await get('#route-finish-time')).text(), '01:23:45');
     assert.equal(await (await get('#finish-duration')).text(), '01:23:45');
     steps.push({ name: 'optional-start-add-and-clear', lastArrivalBeforeClear: '次日 01:23:43' });
     // Exercise column drafts and cancel through the component event surface.
@@ -141,41 +172,67 @@ const automator = require('miniprogram-automator');
 
     await select('#target-picker', [0, 0, 0]);
     assert.ok(await page.data('error'));
-    assert.equal((await page.$$('.list-row')).length, 0, 'zero target clears stale rows');
+    assert.equal((await page.data('rows')).length, 0, 'zero target clears stale rows');
     assert.equal(await page.$('#copy-plan'), null, 'invalid result has no copy action');
+    assert.equal(await page.$('#open-splits'), null, 'invalid result has no splits entry');
     await screenshot('invalid');
     await select('#target-picker', [1, 23, 45]);
     await (await get('#custom-distance')).input('0');
     await page.waitFor(() => page.data('customDistance').then(v => v === '0'));
     assert.ok(await page.data('error'));
-    assert.equal((await page.$$('.list-row')).length, 0);
+    assert.equal((await page.data('rows')).length, 0);
     steps.push({ name: 'invalid-inputs-clear-results', checked: ['empty custom', '12.', 'zero target', 'zero distance'] });
 
     await tap('#distance-3');
     await tap('#target-preset-14400');
     await select('#start-picker', [8, 0, 0]);
     assert.equal(await (await get('#finish-arrival')).text(), '12:00:00');
+    assert.equal(await (await get('#route-finish-time')).text(), '12:00:00');
     assert.equal((await page.data('rows')).length, 10);
+    await tap('#open-splits');
+    await waitForData('splitOpen', true);
+    await page.waitFor(700);
     await tap('#split-kilometers');
     assert.equal((await page.data('rows')).length, 43);
     assert.equal(await (await get('#halfway-time')).text(), '10:00:00');
+    assert.equal((await page.$$('.list-row')).length, 43);
+    // The list scrolls inside the sheet; read the DOM order instead of scrolling.
+    assert.equal(await lastText('.km'), '42.195');
+    assert.equal(await lastText('.elapsed'), '04:00:00');
+    assert.equal(await lastText('.finish'), '12:00:00');
+    const size = await page.size();
+    assert.ok(size.width <= info.windowWidth, 'no horizontal overflow');
+    await screenshot('splits-sheet-kilometers');
+    await tap('#split-key');
+    assert.equal((await page.data('rows')).length, 10);
+    assert.equal((await page.$$('.list-row')).length, 10);
+    assert.equal(await lastText('.km'), '42.195');
+    assert.equal(await lastText('.elapsed'), '04:00:00');
+    await tap('#close-splits');
+    await waitForData('splitOpen', false);
+    await page.waitFor(700);
+    steps.push({ name: 'key-and-kilometer-tables-agree-on-finish', duration: '04:00:00', arrival: '12:00:00' });
 
     await mini.pageScrollTo(100000);
     await page.waitFor(500);
     const scrollTop = await page.scrollTop();
-    assert.ok(scrollTop > 1000);
-    assert.equal(await lastText('.km'), '42.195');
-    assert.equal(await lastText('.elapsed'), '04:00:00');
-    const size = await page.size();
-    assert.ok(size.width <= info.windowWidth, 'no horizontal overflow');
+    assert.ok(scrollTop > 0, 'page scrolls');
     await screenshot('last-row');
     steps.push({ name: 'page-scroll', scrollTop, documentSize: size });
     await mini.pageScrollTo(0);
-    await tap('#split-key');
-    assert.equal((await page.data('rows')).length, 10);
-    assert.equal(await lastText('.km'), '42.195');
-    assert.equal(await lastText('.elapsed'), '04:00:00');
-    steps.push({ name: 'key-and-kilometer-tables-agree-on-finish', duration: '04:00:00', arrival: '12:00:00' });
+    await page.waitFor(700);
+
+    // The favorites entry lives on the result card, so the page must be back at the top first.
+    await tap('#open-favorites');
+    await waitForData('favoritesOpen', true);
+    await page.waitFor(700);
+    assert.ok(await page.$('#save-favorite'), 'favorites sheet offers saving the current plan');
+    assert.ok(await page.$('#close-favorites'));
+    await screenshot('favorites-sheet');
+    await tap('#close-favorites');
+    await waitForData('favoritesOpen', false);
+    await page.waitFor(700);
+    steps.push({ name: 'favorites-sheet-open-close', favorites: (await page.data('favorites')).length });
     assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
     const result = { passed: true, environment, steps, exceptions,
       pending: ['manual keyboard input', 'actual picker popup confirm/cancel/reopen', 'iPhone', 'Android', 'phone keyboard and lifecycle', 'packaged size'] };

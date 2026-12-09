@@ -15,13 +15,15 @@ FACES = {
     "Sans": {"Regular": "400", "Medium": "500", "Bold": "700"},
     "Mono": {"Regular": "400", "Bold": "700"},
 }
-WORKOUT_REGULAR_MESSAGES = {
+REGULAR_ONLY_MESSAGES = {
     "workoutsTitle", "workoutExperienced", "workoutMainTime", "workoutTotalTime", "workoutRecoveryHint",
+    "durationInputError", "exportAdPrompt", "paceCard", "paceBand",
 }
-WORKOUT_BOLD_MESSAGES = {
-    "workoutTitleE", "workoutTitleT", "workoutTitleI", "workoutMinutes", "workoutRepeats",
-    "workoutWarmup", "workoutRecovery", "workoutCooldown",
+BOLD_ONLY_MESSAGES = {
+    "workoutTitleE", "workoutTitleT", "workoutTitleI", "workoutMinutes", "workoutLoop",
+    "workoutWarmup", "workoutRecovery", "workoutCooldown", "watchExportAd",
 }
+ACCESSIBILITY_LABELS = {"backToTop", "saveCurrent", "timePicker", "checkpointAria"}
 
 
 def verified_bytes(file, entry):
@@ -54,8 +56,8 @@ def make_face(asset_directory, entry, family, style, text):
 
 
 def homepage_medium_text():
-    # Only homepage buttons and the start picker use Sans 500.
-    home = (ROOT / "pages/index/index.wxml").read_text()
+    # The export panel uses regular text and a bold title and primary action.
+    home = (ROOT / "pages/index/index.wxml").read_text().split("<page-container", 1)[0]
     controls = ''.join(re.findall(r'<button\b.*?</button>|<view class="text-button">.*?</view>', home, re.S))
     i18n_helpers = (ROOT / "i18n/index.js").read_text()
     keys = set(re.findall(r"\b(?:m|messages)\.(\w+)", controls + i18n_helpers))
@@ -63,7 +65,7 @@ def homepage_medium_text():
     return controls + i18n_helpers + "0123456789:" + ''.join(
         line for catalog in ("en.js", "zh-CN.js")
         for line in (ROOT / "i18n" / catalog).read_text().splitlines()
-        if line.strip().split(":", 1)[0] in keys
+        if line.strip().split(":", 1)[0] in keys - ACCESSIBILITY_LABELS
     )
 
 
@@ -87,17 +89,17 @@ def main():
     i18n = '\n'.join(file.read_text() for file in (ROOT / "i18n").glob("*.js")).splitlines()
 
     def sans_glyphs(omit):
-        # Only include the new workout messages in the weights used by their controls.
+        # Skip messages rendered in other weights or by native controls.
         return printable_glyphs(ui + '\n'.join(
-            line for line in i18n if line.strip().split(":", 1)[0] not in omit
+            line for line in i18n if line.strip().split(":", 1)[0] not in omit | ACCESSIBILITY_LABELS
         ))
 
     mono = " 0123456789.:km"
     glyphs = {
         "Sans": {
-            "Regular": sans_glyphs(WORKOUT_BOLD_MESSAGES),
+            "Regular": sans_glyphs(BOLD_ONLY_MESSAGES),
             "Medium": printable_glyphs(homepage_medium_text()),
-            "Bold": sans_glyphs(WORKOUT_REGULAR_MESSAGES),
+            "Bold": sans_glyphs(REGULAR_ONLY_MESSAGES),
         },
         "Mono": {"Regular": mono, "Bold": mono},
     }

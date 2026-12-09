@@ -75,3 +75,41 @@ button, input { font-family: var(--font-sans); }
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums lining-nums;
 }
+
+.duration-entry {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 16rpx;
+  background: var(--control);
+}
+.duration-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding-inline: 18rpx;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+.duration-placeholder { color: var(--muted); font-weight: 400; }
+.duration-picker, .chevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.duration-picker {
+  width: 44px;
+  height: 44px;
+  border-inline-start: 1px solid var(--rule);
+  color: var(--accent);
+}
+.chevron { flex: none; width: 16px; height: 16px; }
+.chevron::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.duration-error { display: block; margin-top: 8rpx; color: var(--error-ink); }

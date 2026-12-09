@@ -111,17 +111,18 @@ test('read and write failures are contained', () => {
 test('the baseline stores one original result, replaces it explicitly and clears only its own data', () => {
   const api = localStorage();
   const store = createRaceBaselineStorage(api);
-  const original = { distanceKm: 10, seconds: 3000, date: '2024-02-29' };
+  const original = { distanceKm: 10, seconds: 3000 };
   const replacement = { distanceKm: 12.345, seconds: 3661 };
   assert.equal(store.load(), null);
-  assert.equal(store.save({ ...original, vdot: 40.012 }), true);
-  assert.deepEqual(createRaceBaselineStorage(api).load(), original);
-  for (const invalid of [{ ...replacement, date: '2025-02-29' },
-    { ...replacement, distanceKm: '12.345' }, { ...replacement, seconds: 20000 }]) {
+  api.entries.set('pace-plan:race-baseline', { version: 1, value: { ...original, date: '2024-02-29' } });
+  assert.deepEqual(store.load(), original);
+  assert.equal(api.writes, 0, 'loading an old race does not rewrite storage');
+  for (const invalid of [{ ...replacement, distanceKm: '12.345' }, { ...replacement, seconds: 20000 }]) {
     assert.equal(store.save(invalid), false);
     assert.deepEqual(store.load(), original);
   }
-  assert.equal(store.save(replacement), true);
+  assert.equal(store.save({ ...replacement, date: '2024-03-10', vdot: 40.012 }), true);
+  assert.deepEqual(api.entries.get('pace-plan:race-baseline'), { version: 1, value: replacement });
   assert.deepEqual(createRaceBaselineStorage(api).load(), replacement);
   const planStore = createPlanStorage(api);
   planStore.queueLastState(plan());

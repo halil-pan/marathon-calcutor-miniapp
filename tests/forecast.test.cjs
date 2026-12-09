@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
+const { runInNewContext } = require('node:vm');
+const { createRaceBaselineStorage } = require('../miniprogram/utils/storage');
 const { racePerformance, equivalentTime } = require('../miniprogram/utils/forecast');
 const { calculate, formatDuration, timeFromSeconds } = require('../miniprogram/utils/pace');
 
@@ -59,4 +63,50 @@ test('the equivalent pace uses the same whole-second target as the home calculat
   const applied = calculate({ distance, targetValue: timeFromSeconds(equivalent.seconds), keySplits: true });
   assert.deepEqual(applied, calculate({ distance, targetValue: [3, 49, 34], keySplits: true }));
   assert.equal(applied.paceSeconds, equivalent.paceSeconds);
+});
+
+test('forecast distinguishes the saved training baseline from an edited race', () => {
+  const file = require.resolve('../miniprogram/pages/forecast/forecast.js');
+  const entries = new Map();
+  let writes = 0;
+  const wx = {
+    getStorageSync: key => entries.get(key),
+    setStorageSync(key, value) { entries.set(key, value); writes++; },
+    removeStorageSync: key => entries.delete(key),
+    showModal: ({ success }) => success({ confirm: true }),
+    showToast() {}
+  };
+  const storage = createRaceBaselineStorage(wx);
+  let definition;
+  runInNewContext(readFileSync(file, 'utf8'), { require: createRequire(file), Page: page => { definition = page; }, wx });
+  const launch = () => {
+    const page = { ...definition, data: { ...definition.data }, setData(patch) { Object.assign(this.data, patch); } };
+    page.onLoad({ distance: '42.195' });
+    return page;
+  };
+
+  let page = launch();
+  page.onTimeChange({ detail: { value: [0, 50, 0] } });
+  assert.equal(page.data.baselineIsCurrent, false);
+  page.onSaveBaseline();
+  assert.deepEqual(storage.load(), { distanceKm: 10, seconds: 3000 });
+  assert.equal(page.data.baselineIsCurrent, true);
+
+  page = launch();
+  assert.equal(page.data.baselineIsCurrent, true);
+  page.onSelectTarget({ currentTarget: { dataset: { index: 2 } } });
+  assert.equal(page.data.baselineIsCurrent, true, 'changing the estimate target leaves the original race alone');
+  page.onSaveBaseline();
+  assert.equal(writes, 1);
+
+  page.onTimeChange({ detail: { value: [0, 48, 30] } });
+  assert.equal(page.data.baselineIsCurrent, false);
+  assert.equal(page.data.baseline.time, '00:50:00');
+  page.onSaveBaseline();
+  assert.equal(page.data.baselineIsCurrent, true);
+  assert.deepEqual(storage.load(), { distanceKm: 10, seconds: 2910 });
+  page.onClearBaseline();
+  assert.equal(page.data.baselineIsCurrent, false);
+  assert.equal(storage.load(), null);
+  assert.equal(page.data.sourceText, '00:48:30');
 });

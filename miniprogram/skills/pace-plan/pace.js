@@ -6,6 +6,8 @@ const MARATHON_UNITS = 421950;
 const MAX_CHECKPOINTS = 20;
 const STRATEGY_KEYS = { even: 'evenPace', negative: 'negativeSplit', positive: 'positiveSplit' };
 const PACE_TOLERANCES = [0, 3, 5, 10];
+const MAX_SPLIT_DELTA = 1800;
+const splitDeltaLimit = seconds => Math.min(Math.floor(seconds / 10), MAX_SPLIT_DELTA);
 
 // The independent WeChat AI package also uses the calculator with these defaults.
 const paceMessages = {
@@ -131,7 +133,7 @@ function calculate({ distance, targetValue, paceValue, startValue, keySplits = f
 
   const activeStrategy = byPace ? 'even' : strategy;
   const delta = activeStrategy === 'even' ? 0 : deltaSeconds;
-  const deltaLimit = Math.min(Math.floor(targetSeconds / 10), 1800);
+  const deltaLimit = splitDeltaLimit(targetSeconds);
   if (!Object.keys(STRATEGY_KEYS).includes(activeStrategy)) {
     return { ok: false, error: t('invalidStrategy'), paceText: '', rows: [] };
   }
@@ -225,4 +227,4 @@ function formatPacePlan(input, { includeSegmentPace = Boolean(input.paceToleranc
 
 module.exports = { calculate, parseDistance, secondsFromTime, timeFromSeconds, formatDuration,
   formatPace, formatPacePlan, normalizeCheckpointUnits, DISTANCE_SCALE, MAX_CHECKPOINTS,
-  MAX_TARGET_SECONDS, PACE_TOLERANCES, paceMessages, formatMessage };
+  MAX_TARGET_SECONDS, MAX_SPLIT_DELTA, splitDeltaLimit, PACE_TOLERANCES, paceMessages, formatMessage };

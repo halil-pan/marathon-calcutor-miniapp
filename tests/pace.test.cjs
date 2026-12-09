@@ -5,7 +5,7 @@ const { createRequire } = require('node:module');
 const { runInNewContext } = require('node:vm');
 const { calculate, formatPace, formatPacePlan, parseDistance } = require('../miniprogram/utils/pace');
 const { createPlanStorage } = require('../miniprogram/utils/storage');
-const { createLanguageSettings } = require('../miniprogram/i18n/index');
+const { parseDurationInput } = require('../miniprogram/utils/duration-input');
 const run = (distance, targetValue, startValue = [8, 0, 0]) => calculate({ distance, targetValue, startValue });
 
 test('zero delta preserves the baseline pace, duration and split counts', () => {
@@ -305,14 +305,13 @@ function loadCalculatorPage(query, wxOverrides) {
     onAppShow() {},
     offAppShow() {},
     setNavigationBarTitle() {},
+    showShareMenu() {},
     pageScrollTo(options) { scrollRequests.push({ ...options }); },
     ...wxOverrides
   };
-  const app = { languageSettings: createLanguageSettings(wx) };
   runInNewContext(readFileSync(file, 'utf8'), {
     require: createRequire(file),
     Page: page => { definition = page; },
-    getApp: () => app,
     wx,
     setTimeout(callback, delay) {
       assert.equal(delay, 180);
@@ -363,14 +362,20 @@ function loadCalculatorPage(query, wxOverrides) {
 }
 
 const putDistance = (page, value) => page.onCustomInput({ detail: { value } });
+const tapValue = (key, value) => ({ currentTarget: { dataset: { [key]: value } } });
 
-test('changing the language updates the current plan without changing its share parameters', async () => {
-  let selection = 2;
+function generateImage(page, kind) {
+  page.onExportImage();
+  page.onSelectExportKind(tapValue('kind', kind));
+  return page.onGenerateImage();
+}
+
+test('a WeChat language change refreshes labels without changing the plan', () => {
+  let language = 'zh_CN';
   let navigationTitle;
   let copied;
   const { page, flushTimers } = loadCalculatorPage(undefined, {
-    getAppBaseInfo: () => ({ language: 'zh_CN' }),
-    showActionSheet: async () => ({ tapIndex: selection }),
+    getAppBaseInfo: () => ({ language }),
     setNavigationBarTitle: ({ title }) => { navigationTitle = title; },
     setClipboardData: ({ data }) => { copied = data; }
   });
@@ -384,7 +389,8 @@ test('changing the language updates the current plan without changing its share 
   assert.equal(page.data.customDistance, '12.5');
   assert.match(page.data.checkpointError, /已存在/);
 
-  await page.onLanguageChange();
+  language = 'en_GB';
+  page.onShow();
   const after = page.onShareAppMessage();
   assert.equal(after.path, before.path);
   assert.match(after.title, /^12\.5 km 04:00:00 → Avg pace/);
@@ -394,8 +400,8 @@ test('changing the language updates the current plan without changing its share 
   page.onCopyPlan();
   assert.match(copied, /Pace plan · 12\.5 km · Custom splits/);
 
-  selection = 0;
-  await page.onLanguageChange();
+  language = 'zh_CN';
+  page.onShow();
   assert.deepEqual(page.onShareAppMessage(), before);
   assert.equal(navigationTitle, '马拉松配速计算器');
   page.onUnload();
@@ -439,13 +445,79 @@ test('checkpoint editing rejects invalid or repeated points and shares the same 
   assert.doesNotMatch(page.onShareTimeline().query, /points=/);
 });
 
+test('pacing settings survive favorites, the last valid plan, and shared links', () => {
+  const entries = new Map();
+  const wx = {
+    getStorageSync: key => entries.get(key),
+    setStorageSync: (key, value) => entries.set(key, structuredClone(value)),
+    showModal: ({ success }) => success({ confirm: true })
+  };
+  const { page } = loadCalculatorPage({}, wx);
+  page.onStrategyChange(tapValue('strategy', 'negative'));
+  page.onTimeChange({ ...tapValue('kind', 'delta'), detail: { value: [2, 0] } });
+  page.onPaceToleranceChange(tapValue('seconds', 5));
+  page.onSaveFavorite();
+  page.onHide();
+  const query = Object.fromEntries(new URLSearchParams(page.onShareTimeline().query));
+  const shared = loadCalculatorPage(query).page;
+  const reopened = loadCalculatorPage({}, wx).page;
+  page.onStrategyChange(tapValue('strategy', 'positive'));
+  page.onLoadFavorite(tapValue('updatedAt', page.data.favorites[0].updatedAt));
+  for (const restored of [shared, reopened, page]) {
+    assert.equal(restored.data.strategy, 'negative');
+    assert.deepEqual([...restored.data.deltaPickerValue], [2, 0]);
+    assert.equal(restored.data.paceTolerance, 5);
+    assert.equal(restored.data.halfwayText, '09:01:00');
+  }
+  for (const oldOrInvalid of [{ s: undefined, d: undefined, t: undefined }, { s: 'other', d: '99999', t: '4' }]) {
+    const restored = loadCalculatorPage({ ...query, ...oldOrInvalid }).page;
+    assert.equal(restored.data.halfwayText, '09:00:00');
+    assert.equal(restored.data.paceTolerance, 0);
+  }
+});
+
+test('typed times update the picker and keep the last valid result on malformed input', () => {
+  assert.equal(parseDurationInput('９０：００'), 5400);
+  assert.equal(parseDurationInput('23:59:59'), 86399);
+  for (const value of ['50', '1:60', '24:00:00', '0:60:00', '00:00', '1:23:4']) {
+    assert.equal(parseDurationInput(value), null);
+  }
+  const { page } = loadCalculatorPage({});
+  page.onDurationInput({ detail: { value: '3:49:34' } });
+  page.onDurationCommit();
+  assert.equal(page.data.finishDuration, '03:49:34');
+  assert.deepEqual([...page.data.targetPickerValue], [3, 49, 34]);
+  page.onDurationInput({ detail: { value: '3:79:34' } });
+  page.onDurationCommit();
+  assert.equal(page.data.targetDraft, '03:49:34');
+  assert.ok(page.data.targetInputError);
+  page.onTimeChange({ ...tapValue('kind', 'target'), detail: { value: [3, 50, 0] } });
+  assert.equal(page.data.targetDraft, '03:50:00');
+  assert.equal(page.data.targetInputError, false);
+});
+
+test('applying an equivalent result changes both the distance and the goal', () => {
+  let navigation;
+  const { page, scrollRequests } = loadCalculatorPage({}, { navigateTo: options => { navigation = options; } });
+  page.onStrategyChange(tapValue('strategy', 'negative'));
+  page.onTimeChange({ ...tapValue('kind', 'delta'), detail: { value: [20, 0] } });
+  page.onOpenForecast();
+  assert.match(navigation.url, /distance=42\.195$/);
+  navigation.events.applyTarget({ distanceKm: 21.0975, seconds: 6652 });
+  page.onShow();
+  assert.equal(page.data.distanceIndex, 2);
+  assert.equal(page.data.finishDuration, '01:50:52');
+  assert.equal(page.data.targetDraft, '01:50:52');
+  assert.deepEqual([...page.data.deltaPickerValue], [0, 0]);
+  assert.deepEqual(scrollRequests.at(-1), { scrollTop: 0, duration: 0 });
+});
+
 test('the export button uses custom checkpoints or a complete 2 km marathon wristband', async () => {
-  let format;
   const savedImages = [];
   const printHints = [];
   const { page } = loadCalculatorPage({}, {
     async showActionSheet({ itemList, alertText }) {
-      if (itemList[0] === '配速卡片') return { tapIndex: format };
+      assert.deepEqual([...itemList], ['保存到相册', '转发图片']);
       printHints.push(alertText);
       return { tapIndex: 0 };
     },
@@ -460,12 +532,14 @@ test('the export button uses custom checkpoints or a complete 2 km marathon wris
     return `image-${images.length}.png`;
   };
 
-  for (format of [0, 1]) await page.onExportImage();
+  assert.equal(page.data.exportNeedsAd, false);
+  await generateImage(page, 'card');
+  await generateImage(page, 'band');
   page.onSplitChange({ currentTarget: { dataset: { split: 'key' } } });
   page.onStrategyChange({ currentTarget: { dataset: { strategy: 'negative' } } });
   page.onTimeChange({ currentTarget: { dataset: { kind: 'delta' } }, detail: { value: [2, 0] } });
   assert.ok(!page.data.rows.some(row => row.km === '2'));
-  await page.onExportImage();
+  await generateImage(page, 'band');
 
   assert.deepEqual(savedImages, ['image-1.png', 'image-2.png', 'image-3.png']);
   assert.deepEqual(printHints, [undefined, '每条建议按 25 × 178 毫米打印', '每条建议按 25 × 178 毫米打印']);
@@ -481,8 +555,6 @@ test('the export button uses custom checkpoints or a complete 2 km marathon wris
 });
 
 test('one rewarded video unlocks the selected image and closing early cancels the export', async () => {
-  let format = 0;
-  let confirm = false;
   let created = 0;
   let shows = 0;
   let destroyed = false;
@@ -505,11 +577,7 @@ test('one rewarded video unlocks the selected image and closing early cancels th
       created++;
       return video;
     },
-    async showModal(options) {
-      assert.equal(options.confirmText, '看广告');
-      return { confirm };
-    },
-    async showActionSheet({ itemList }) { return { tapIndex: itemList[0] === '配速卡片' ? format : 1 }; },
+    async showActionSheet() { return { tapIndex: 1 }; },
     async showShareImageMenu() {},
     showToast({ title }) { feedback.push(title); }
   });
@@ -526,19 +594,24 @@ test('one rewarded video unlocks the selected image and closing early cancels th
     assert.equal(errorListeners.size, 0);
   };
 
-  await page.onExportImage();
-  assert.equal(shows, 0, 'playback requires confirmation');
+  page.onExportImage();
+  assert.equal(page.data.exportOpen, true);
+  assert.equal(page.data.exportNeedsAd, true);
+  page.onCloseExport();
+  await page.onGenerateImage();
+  assert.equal(shows, 0, 'playback requires tapping the generation button');
 
-  confirm = true;
-  const earlyClose = page.onExportImage();
-  await page.onExportImage();
+  const earlyClose = generateImage(page, 'card');
+  page.onExportImage();
+  assert.equal(page.data.exportOpen, false);
+  await page.onGenerateImage();
   await closeVideo(earlyClose, false);
   assert.equal(shows, 1, 'a second tap cannot start another ad');
   assert.equal(images.length, 0);
   assert.deepEqual(feedback, ['看完广告后才能导出']);
 
-  for (format of [0, 1]) {
-    const exporting = page.onExportImage();
+  for (const kind of ['card', 'band']) {
+    const exporting = generateImage(page, kind);
     const previousCount = images.length;
     await new Promise(setImmediate);
     assert.equal(images.length, previousCount, 'image generation waits for the reward');
@@ -549,7 +622,7 @@ test('one rewarded video unlocks the selected image and closing early cancels th
   assert.equal(created, 1, 'both formats reuse the same page ad');
   assert.equal(shows, 3);
 
-  const interrupted = page.onExportImage();
+  const interrupted = generateImage(page, 'card');
   await new Promise(setImmediate);
   page.onUnload();
   await interrupted;
@@ -582,13 +655,12 @@ test('unavailable video retries once and the export can continue', async () => {
   const images = [];
   const { page } = loadCalculatorPage({}, {
     createRewardedVideoAd: () => video,
-    showModal: async () => ({ confirm: true }),
-    showActionSheet: async ({ itemList }) => ({ tapIndex: itemList[0] === '配速卡片' ? 1 : 0 }),
+    async showActionSheet() { return { tapIndex: 0 }; },
     async saveImageToPhotosAlbum({ filePath }) { images.push(filePath); },
     showToast({ title }) { assert.equal(title, '已保存到相册'); }
   });
   page.exportPaceImage = async () => 'band.png';
-  await page.onExportImage();
+  await generateImage(page, 'band');
   assert.equal(shows, 2);
   assert.equal(loads, 1);
   assert.deepEqual(images, ['band.png']);
@@ -669,18 +741,24 @@ test('switching distances, invalid input, and unload discard obsolete input and 
 });
 
 test('sticky result tracks the measured card, clears on errors and uses animated page scroll', () => {
-  const { page, updates, flushView, viewport, scrollRequests } = loadCalculatorPage({});
+  const { page, updates, flushView, viewport, scrollRequests } = loadCalculatorPage({}, {
+    getWindowInfo: () => ({ statusBarHeight: 44, windowWidth: 390 }),
+    getMenuButtonBoundingClientRect: () => ({ top: 50, height: 32, left: 296 })
+  });
+  assert.deepEqual({ ...page.data.navigation }, { top: 50, bar: 32, height: 88, right: 102 });
   flushView();
-  page.onPageScroll({ scrollTop: 249 });
+  const stickyThreshold = viewport.resultBottom - page.data.navigation.height;
+  page.onPageScroll({ scrollTop: stickyThreshold - 1 });
   assert.equal(page.data.showStickyResult, false);
-  page.onPageScroll({ scrollTop: 250 });
+  page.onPageScroll({ scrollTop: stickyThreshold });
   assert.equal(page.data.showStickyResult, true);
   const before = updates.length;
   page.onPageScroll({ scrollTop: 280 });
   assert.equal(updates.length, before);
   viewport.scrollTop = 280;
-  viewport.resultBottom = 300;
+  viewport.resultBottom = 388;
   page.onResize();
+  flushView();
   assert.equal(page.data.showStickyResult, false);
   page.onPageScroll({ scrollTop: 400 });
   assert.equal(page.data.showStickyResult, true);

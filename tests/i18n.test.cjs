@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createLanguageSettings, createTranslator, messagesFor } = require('../miniprogram/i18n/index');
+const { getLocale, createTranslator, messagesFor } = require('../miniprogram/i18n/index');
 const { calculate, parseDistance } = require('../miniprogram/utils/pace');
 const { racePerformance, equivalentTime } = require('../miniprogram/utils/forecast');
 const { createPaceImage } = require('../miniprogram/utils/pace-card');
@@ -15,28 +15,23 @@ test('language catalogs have the same message keys and interpolation parameters'
   }
 });
 
-test('follows the WeChat locale until a language is selected and remembers the selection', () => {
+test('uses the current WeChat locale on each call', () => {
   let language = 'zh_HK';
-  const store = new Map();
   const api = {
     getAppBaseInfo: () => ({ language }),
-    getStorageSync: key => store.get(key),
-    setStorageSync: (key, value) => store.set(key, value)
+    getStorageSync: () => { throw new Error('Locale must come from WeChat'); }
   };
-  const settings = createLanguageSettings(api);
-  assert.equal(settings.getLocale(), 'zh-CN');
+  assert.equal(getLocale(api), 'zh-CN');
+  language = 'zh-Hans';
+  assert.equal(getLocale(api), 'zh-CN');
   language = 'en_GB';
-  assert.equal(settings.getLocale(), 'en');
+  assert.equal(getLocale(api), 'en');
   language = 'fr';
-  assert.equal(settings.getLocale(), 'en');
-  settings.setPreference('zh-CN');
-  assert.equal(createLanguageSettings(api).getLocale(), 'zh-CN');
-  settings.setPreference('wechat');
-  assert.equal(createLanguageSettings(api).getLocale(), 'en');
-  assert.equal(createLanguageSettings({}).getLocale(), 'zh-CN');
+  assert.equal(getLocale(api), 'en');
+  assert.equal(getLocale({}), 'zh-CN');
 });
 
-test('English forecast errors and exported images use the chosen language', () => {
+test('English forecast errors and exported images use the current language', () => {
   const t = createTranslator('en');
   assert.equal(parseDistance('12.', t).error, 'Enter a distance with up to 4 decimal places');
   assert.match(racePerformance(10, 0, t).error, /^Past race time/);

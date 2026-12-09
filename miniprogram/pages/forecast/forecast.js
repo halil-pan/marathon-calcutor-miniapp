@@ -2,7 +2,8 @@ const { racePerformance, equivalentTime } = require('../../utils/forecast');
 const { DISTANCE_SCALE, formatDuration, formatPace, parseDistance,
   secondsFromTime, timeFromSeconds } = require('../../utils/pace');
 const { createRaceBaselineStorage, distances } = require('../../utils/storage');
-const { messagesFor, createTranslator, distanceLabels, normalizeDistanceInput } = require('../../i18n/index');
+const { parseDurationInput } = require('../../utils/duration-input');
+const { messagesFor, createTranslator, getLocale, distanceLabels, normalizeDistanceInput } = require('../../i18n/index');
 
 const range = length => Array.from({ length }, (_, i) => String(i).padStart(2, '0'));
 const emptyTime = [0, 0, 0];
@@ -20,8 +21,8 @@ function displayResult(result) {
   };
 }
 
-function displayBaseline({ distanceKm, seconds, date = '' }) {
-  return { distanceKm, time: formatDuration(seconds), date };
+function displayBaseline({ distanceKm, seconds }) {
+  return { distanceKm, seconds, time: formatDuration(seconds) };
 }
 
 Page({
@@ -35,10 +36,12 @@ Page({
     sourceValue: null,
     sourcePickerValue: emptyTime,
     sourceText: '',
-    raceDate: '',
-    today: '',
+    sourceDraft: '',
+    sourceInputError: false,
     baseline: null,
+    baselineIsCurrent: false,
     baselineOnly: false,
+    fromWorkout: false,
     targetDistance: '',
     target: null,
     equivalents: [],
@@ -46,14 +49,11 @@ Page({
     vdot: '',
     sourceError: ''
   },
-  onLoad({ distance = '', mode } = {}) {
-    const locale = getApp().languageSettings.getLocale();
+  onLoad({ distance = '', mode, from } = {}) {
+    const locale = getLocale(wx);
     this._storage = createRaceBaselineStorage(wx);
     const baseline = this._storage.load();
-    const now = new Date();
-    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-      .map(value => String(value).padStart(2, '0')).join('-');
-    const patch = { ...languagePatch(locale), targetDistance: distance, baselineOnly: mode === 'baseline', today };
+    const patch = { ...languagePatch(locale), targetDistance: distance, baselineOnly: mode === 'baseline', fromWorkout: from === 'workout' };
     if (baseline) {
       const preset = distances.indexOf(baseline.distanceKm);
       const customDistance = preset < 0 ? String(baseline.distanceKm) : '';
@@ -64,14 +64,13 @@ Page({
         sourceDistance: customDistance,
         sourceDistanceInitialValue: customDistance,
         sourceValue,
-        sourcePickerValue: sourceValue.slice(),
-        raceDate: baseline.date || ''
+        sourcePickerValue: sourceValue.slice()
       });
     }
     this.updateForecast(patch);
   },
   onShow() {
-    const locale = getApp().languageSettings.getLocale();
+    const locale = getLocale(wx);
     if (locale !== this.data.locale) this.updateForecast(languagePatch(locale));
     const { baselineOnly, m } = this.data;
     wx.setNavigationBarTitle({ title: baselineOnly ? m.myBaseline : m.forecastTitle });
@@ -89,32 +88,46 @@ Page({
     this.updateForecast({ sourceDistance: normalizeDistanceInput(event.detail.value) });
   },
   dismissKeyboard() { wx.hideKeyboard(); },
+  onDurationInput(event) {
+    this.setData({ sourceDraft: event.detail.value, sourceInputError: false });
+  },
+  onDurationCommit() {
+    const { sourceDraft, sourceText } = this.data;
+    if (sourceDraft === sourceText) return;
+    const seconds = parseDurationInput(sourceDraft);
+    if (!seconds) {
+      this.setData({ sourceDraft: sourceText, sourceInputError: true });
+      return;
+    }
+    this.setSourceTime(timeFromSeconds(seconds));
+  },
   onTimeColumnChange(event) {
     const sourcePickerValue = this.data.sourcePickerValue.slice();
     sourcePickerValue[event.detail.column] = event.detail.value;
     this.setData({ sourcePickerValue });
   },
   onTimeChange(event) {
-    const sourceValue = event.detail.value.map(Number);
+    this.setSourceTime(event.detail.value.map(Number));
+  },
+  setSourceTime(sourceValue) {
     this.updateForecast({ sourceValue, sourcePickerValue: sourceValue.slice() });
   },
   onTimeCancel() {
     this.setData({ sourcePickerValue: (this.data.sourceValue || emptyTime).slice() });
   },
-  onDateChange(event) {
-    this.setData({ raceDate: event.detail.value });
-  },
-  onClearDate() {
-    this.setData({ raceDate: '' });
-  },
   onSaveBaseline() {
-    if (!this._race) return;
+    const { m, baselineOnly, baselineIsCurrent } = this.data;
+    if (!this._race || this._returning || (!baselineOnly && baselineIsCurrent)) return;
     const { seconds, units } = this._race;
-    const { raceDate: date, m } = this.data;
-    const baseline = { distanceKm: units / DISTANCE_SCALE, seconds, date };
+    const baseline = { distanceKm: units / DISTANCE_SCALE, seconds };
     if (!this._storage.save(baseline)) return wx.showToast({ title: m.baselineError, icon: 'none' });
-    this.setData({ baseline: displayBaseline(baseline) });
-    wx.showToast({ title: m.baselineSaved, icon: 'none' });
+    this.updateForecast({ baseline: displayBaseline(baseline) });
+    if (!baselineOnly) return;
+    this._returning = true;
+    wx.navigateBack({ fail: () => {
+      this._returning = false;
+      wx.showToast({ title: m.baselineSaved, icon: 'none' });
+    } });
   },
   onClearBaseline() {
     const { m } = this.data;
@@ -124,32 +137,47 @@ Page({
       cancelText: m.cancel,
       success: ({ confirm }) => {
         if (!confirm) return;
-        if (this._storage.clear()) this.setData({ baseline: null });
+        if (this._storage.clear()) this.updateForecast({ baseline: null });
         else wx.showToast({ title: m.baselineError, icon: 'none' });
       }
     });
   },
+  onSelectTarget(event) {
+    const result = this.data.equivalents[Number(event.currentTarget.dataset.index)];
+    if (result?.seconds && result.distanceKm !== Number(this.data.targetDistance)) {
+      this.updateForecast({ targetDistance: String(result.distanceKm) });
+    }
+  },
   onUseTarget() {
-    const { target } = this.data;
-    if (!target?.seconds) return;
-    this.getOpenerEventChannel().emit('applyTarget', target.seconds);
-    wx.navigateBack();
+    const { target, targetDistance } = this.data;
+    if (!target?.seconds || this._returning) return;
+    this._returning = true;
+    this.getOpenerEventChannel().emit('applyTarget', { distanceKm: Number(targetDistance), seconds: target.seconds });
+    wx.navigateBack({ fail: () => { this._returning = false; } });
   },
   updateForecast(patch) {
     const state = { ...this.data, ...patch };
     const t = createTranslator(state.locale);
     const sourceDistance = distances[state.sourceDistanceIndex] ?? state.sourceDistance;
     const seconds = secondsFromTime(state.sourceValue);
+    const sourceText = seconds ? formatDuration(seconds) : '';
     const race = state.sourceValue ? racePerformance(sourceDistance, seconds, t) : parseDistance(sourceDistance, t);
     this._race = race.vdot ? race : null;
+    const { baseline } = state;
+    const baselineIsCurrent = Boolean(this._race && baseline?.distanceKm === race.units / DISTANCE_SCALE &&
+      baseline.seconds === seconds);
     const showEquivalents = this._race && !state.baselineOnly;
     const equivalents = showEquivalents ? distances.map((distance, index) => ({
       ...displayResult(equivalentTime(race, distance, t)),
+      distanceKm: distance,
+      selected: distance === Number(state.targetDistance),
       label: state.sourceOptions[index]
     })) : [];
     this.setData({
       ...patch,
-      sourceText: seconds ? formatDuration(seconds) : '',
+      baselineIsCurrent,
+      ...(patch.sourceValue && { sourceDraft: sourceText, sourceInputError: false }),
+      sourceText,
       sourceError: race.error || '',
       vdot: this._race ? race.vdot.toFixed(3) : '',
       target: showEquivalents ? displayResult(equivalentTime(race, state.targetDistance, t)) : null,

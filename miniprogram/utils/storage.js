@@ -1,4 +1,4 @@
-const { calculate, normalizeCheckpointUnits, secondsFromTime } = require('./pace');
+const { calculate, normalizeCheckpointUnits, secondsFromTime, MAX_SPLIT_DELTA, PACE_TOLERANCES } = require('./pace');
 const { racePerformance } = require('./forecast');
 
 const VERSION = 1;
@@ -11,10 +11,23 @@ const WRITE_INTERVAL = 400;
 const distances = [5, 10, 21.0975, 42.195];
 const splitModes = ['key', 'kilometers', 'custom'];
 
+function planPacing({ strategy, deltaValue, paceTolerance }) {
+  const delta = Array.isArray(deltaValue) && deltaValue.length === 2 ? secondsFromTime([0, ...deltaValue]) : null;
+  return {
+    strategy: ['negative', 'positive'].includes(strategy) ? strategy : 'even',
+    deltaValue: delta !== null && delta <= MAX_SPLIT_DELTA ? deltaValue.slice() : [0, 0],
+    paceTolerance: PACE_TOLERANCES.includes(paceTolerance) ? paceTolerance : 0
+  };
+}
+
 function snapshotState(state) {
   const { distanceIndex, customDistance, mode, targetValue, paceValue, startValue, splitSelection, checkpointUnits } = state;
+  const { strategy, deltaValue, paceTolerance } = planPacing(state);
   return {
     distanceIndex, customDistance, mode, splitSelection,
+    ...(strategy !== 'even' && { strategy }),
+    ...((deltaValue[0] || deltaValue[1]) && { deltaValue }),
+    ...(paceTolerance && { paceTolerance }),
     ...(Array.isArray(checkpointUnits) && { checkpointUnits: normalizeCheckpointUnits(checkpointUnits) }),
     targetValue: targetValue.slice(),
     paceValue: paceValue.slice(),
@@ -32,9 +45,11 @@ function validState(state) {
         .every(value => Number.isInteger(secondsFromTime(value)))) return false;
 
   const distance = distances[distanceIndex] ?? customDistance;
+  const { strategy, deltaValue, paceTolerance } = planPacing(state);
   return calculate({
     distance, targetValue, paceValue: mode === 'pace' ? paceValue : undefined,
-    startValue: startValue ?? undefined, keySplits: true
+    startValue: startValue ?? undefined, keySplits: true,
+    strategy, deltaSeconds: secondsFromTime([0, ...deltaValue]), paceTolerance
   }).ok;
 }
 
@@ -58,14 +73,9 @@ function write(api, key, value) {
 
 function normalizeBaseline(value) {
   if (!value || typeof value.distanceKm !== 'number') return null;
-  const { distanceKm, seconds, date = '' } = value;
+  const { distanceKm, seconds } = value;
   if (racePerformance(distanceKm, seconds).error) return null;
-  if (date !== '') {
-    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-    const parsed = new Date(date + 'T00:00:00Z');
-    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
-  }
-  return { distanceKm, seconds, ...(date && { date }) };
+  return { distanceKm, seconds };
 }
 
 function createRaceBaselineStorage(api) {
@@ -136,5 +146,5 @@ function createPlanStorage(api) {
   };
 }
 
-module.exports = { createPlanStorage, createRaceBaselineStorage, snapshotState, distances, splitModes,
+module.exports = { createPlanStorage, createRaceBaselineStorage, snapshotState, planPacing, distances, splitModes,
   MAX_FAVORITES, MAX_NAME_LENGTH };

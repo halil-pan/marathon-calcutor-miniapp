@@ -1,9 +1,11 @@
 const { calculate, formatDuration, formatPace, formatPacePlan, parseDistance, secondsFromTime, timeFromSeconds,
-  normalizeCheckpointUnits, DISTANCE_SCALE, MAX_CHECKPOINTS, MAX_TARGET_SECONDS, PACE_TOLERANCES } = require('../../utils/pace');
-const { createPlanStorage, snapshotState, distances, splitModes, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
+  normalizeCheckpointUnits, DISTANCE_SCALE, MAX_CHECKPOINTS, MAX_TARGET_SECONDS, MAX_SPLIT_DELTA,
+  splitDeltaLimit, PACE_TOLERANCES } = require('../../utils/pace');
+const { createPlanStorage, snapshotState, planPacing, distances, splitModes, MAX_FAVORITES, MAX_NAME_LENGTH } = require('../../utils/storage');
 const { createPaceImage, drawPaceImage } = require('../../utils/pace-card');
 const { createExportAd } = require('../../utils/export-ad');
-const { messagesFor, createTranslator, languageNames, preferences, distanceLabels, normalizeDistanceInput } = require('../../i18n/index');
+const { parseDurationInput } = require('../../utils/duration-input');
+const { messagesFor, createTranslator, getLocale, distanceLabels, normalizeDistanceInput } = require('../../i18n/index');
 const albumScope = 'scope.writePhotosAlbum';
 const pagePath = 'pages/index/index';
 const exportAdUnitId = 'adunit-dc0ede779dbd8d8c';
@@ -34,7 +36,6 @@ function languagePatch(locale) {
   return {
     locale,
     m,
-    languageName: languageNames[locale],
     distanceOptions: distanceLabels(m),
     strategyOptions: [
       { value: 'even', label: m.evenPace },
@@ -42,6 +43,15 @@ function languagePatch(locale) {
       { value: 'positive', label: m.positiveSplit }
     ]
   };
+}
+
+function homeNavigation() {
+  const { statusBarHeight = 0, windowWidth = 0 } = wx.getWindowInfo?.() || {};
+  const menu = wx.getMenuButtonBoundingClientRect?.();
+  const hasMenu = menu?.height > 0 && menu.top >= statusBarHeight && menu.left > 0 && menu.left < windowWidth;
+  const top = hasMenu ? menu.top : statusBarHeight;
+  const bar = hasMenu ? menu.height : 44;
+  return { top, bar, height: 2 * top - statusBarHeight + bar, right: hasMenu ? windowWidth - menu.left + 8 : 100 };
 }
 
 function sharePath(query) {
@@ -55,7 +65,7 @@ function calculationInput(state) {
     paceValue: state.mode === 'pace' ? state.paceValue : undefined,
     startValue: state.startValue || undefined,
     strategy: state.strategy,
-    deltaSeconds: state.deltaValue[0] * 60 + state.deltaValue[1],
+    deltaSeconds: secondsFromTime([0, ...state.deltaValue]),
     paceTolerance: state.paceTolerance,
     checkpointUnits: state.splitSelection === 'custom' ? state.checkpointUnits : undefined
   };
@@ -86,11 +96,17 @@ function pacePlanPatch(query) {
 
   const distanceIndex = distances.indexOf(Number(distanceKm));
   const customDistance = distanceIndex === -1 ? String(Number(distanceKm)) : '';
+  const strategy = query.s === 'n' ? 'negative' : query.s === 'p' ? 'positive' : 'even';
+  const deltaSeconds = secondsFromQuery(query.d) ?? 0;
+  const deltaLimit = mode === 'target' && strategy !== 'even' ? splitDeltaLimit(seconds) : MAX_SPLIT_DELTA;
   return {
     ...defaultPlan,
     distanceIndex: distanceIndex === -1 ? distances.length : distanceIndex,
     customDistance,
     mode,
+    strategy,
+    deltaValue: timeFromSeconds(deltaSeconds <= deltaLimit ? deltaSeconds : 0).slice(1),
+    paceTolerance: secondsFromQuery(query.t),
     [`${mode}Value`]: timeFromSeconds(seconds),
     startValue: startSeconds === null ? null : timeFromSeconds(startSeconds),
     splitSelection: split,
@@ -99,19 +115,18 @@ function pacePlanPatch(query) {
 }
 
 function restorePlanPatch(state) {
+  const pacing = planPacing(state);
   return {
     checkpointUnits: [],
     ...snapshotState(state),
+    ...pacing,
     checkpointDraft: '',
     checkpointErrorKey: '',
     customDistanceInitialValue: state.customDistance,
     targetPickerValue: state.targetValue.slice(),
     pacePickerValue: state.paceValue.slice(),
     startPickerValue: (state.startValue || defaultStartPickerValue).slice(),
-    strategy: 'even',
-    deltaValue: [0, 0],
-    deltaPickerValue: [0, 0],
-    paceTolerance: 0
+    deltaPickerValue: pacing.deltaValue.slice()
   };
 }
 
@@ -123,15 +138,25 @@ Page({
     timeRanges: [range(24), range(60), range(60)],
     favorites: [],
     needsAlbumPermission: false,
-    deltaRanges: [range(31), range(60)],
+    exportOpen: false,
+    exportKind: 'card',
+    exportNeedsAd: false,
+    deltaRanges: [range(Math.floor(MAX_SPLIT_DELTA / 60) + 1), range(60)],
     deltaText: '',
     strategyError: '',
+    splitOpen: false,
+    favoritesOpen: false,
+    advancedOpen: false,
+    advancedSummary: '',
+    splitCountText: '',
     targetPresets: [],
     pacePresets,
     selectedTargetSeconds: 0,
     selectedPaceSeconds: 0,
     distanceText: '',
     targetText: '',
+    targetDraft: '',
+    targetInputError: false,
     startText: '',
     error: '',
     paceText: '',
@@ -152,11 +177,12 @@ Page({
   },
   onLoad(query = {}) {
     this._planStorage = createPlanStorage(wx);
-    const locale = getApp().languageSettings.getLocale();
+    const locale = getLocale(wx);
     const state = pacePlanPatch(query) || this._planStorage.loadLastState() || defaultPlan;
     this.updateCalculation({
       ...languagePatch(locale),
       ...restorePlanPatch(state),
+      navigation: homeNavigation(),
       favorites: this._planStorage.loadFavorites()
     });
     this._onAppShow = ({ path, query: incoming = {} }) => {
@@ -167,25 +193,13 @@ Page({
     wx.onAppShow(this._onAppShow);
   },
   onShow() {
-    this.refreshLanguage();
+    const locale = getLocale(wx);
+    if (locale !== this.data.locale) this.updateCalculation(languagePatch(locale));
     wx.setNavigationBarTitle({ title: this.data.m.appTitle });
     wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
-  },
-  refreshLanguage() {
-    const locale = getApp().languageSettings.getLocale();
-    if (locale !== this.data.locale) this.updateCalculation(languagePatch(locale));
-  },
-  async onLanguageChange() {
-    const { m } = this.data;
-    try {
-      const { tapIndex } = await wx.showActionSheet({
-        itemList: preferences.map(preference => languageNames[preference] ?? m.followWechat)
-      });
-      getApp().languageSettings.setPreference(preferences[tapIndex]);
-      this.refreshLanguage();
-      wx.setNavigationBarTitle({ title: this.data.m.appTitle });
-    } catch {
-      // Dismissing the sheet leaves the current language selected.
+    if (this._showAppliedTarget) {
+      this._showAppliedTarget = false;
+      wx.pageScrollTo({ scrollTop: 0, duration: 0 });
     }
   },
   onHide() {
@@ -196,7 +210,7 @@ Page({
     this.updateStickyResult(scrollTop);
   },
   onResize() {
-    this.measureResultBottom(this._result);
+    this.setData({ navigation: homeNavigation() }, () => this.measureResultBottom(this._result));
   },
   onBackToTop() {
     wx.pageScrollTo({ scrollTop: 0, duration: 300 });
@@ -212,7 +226,7 @@ Page({
     query.selectViewport().scrollOffset();
     query.exec(([card, viewport]) => {
       if (!card || !viewport || result !== this._result) return;
-      this._resultBottom = card.bottom + viewport.scrollTop;
+      this._resultBottom = card.bottom + viewport.scrollTop - this.data.navigation.height;
       this.updateStickyResult(viewport.scrollTop);
     });
   },
@@ -278,12 +292,45 @@ Page({
     wx.navigateTo({
       url: `/pages/forecast/forecast?distance=${encodeURIComponent(distance)}`,
       events: {
-        applyTarget: seconds => this.updateCalculation({ targetValue: timeFromSeconds(seconds), mode: 'target' })
+        applyTarget: ({ distanceKm, seconds }) => {
+          const patch = { targetValue: timeFromSeconds(seconds), mode: 'target' };
+          if (distanceKm !== Number(distance)) {
+            const preset = distances.indexOf(distanceKm);
+            patch.distanceIndex = preset < 0 ? distances.length : preset;
+            if (preset < 0) patch.customDistance = patch.customDistanceInitialValue = String(distanceKm);
+            patch.splitSelection = this.data.splitSelection === 'custom' ? 'custom' : '';
+            patch.checkpointErrorKey = '';
+          }
+          const { strategy, deltaSeconds } = calculationInput(this.data);
+          if (strategy !== 'even' && deltaSeconds > splitDeltaLimit(seconds)) {
+            patch.deltaValue = [0, 0];
+            patch.deltaPickerValue = [0, 0];
+          }
+          this.updateCalculation(patch);
+          this._showAppliedTarget = true;
+        }
       }
     });
   },
   onOpenTraining() {
     wx.navigateTo({ url: '/pages/training/training' });
+  },
+  onToggleAdvanced() {
+    this.setData({ advancedOpen: !this.data.advancedOpen });
+  },
+  onOpenSplits() {
+    if (!this.data.finishDuration || this.data.splitOpen) return;
+    this.setData({ splitOpen: true });
+  },
+  onOpenFavorites() {
+    if (this.data.favoritesOpen) return;
+    this.setData({ favoritesOpen: true });
+  },
+  // One page-container hosts every bottom sheet: only the first one on a page renders.
+  onCloseSheet() {
+    if (this.data.splitOpen) this.setData({ splitOpen: false });
+    else if (this.data.favoritesOpen) this.setData({ favoritesOpen: false });
+    else this.onCloseExport();
   },
   onStrategyChange(event) {
     this.updateCalculation({ strategy: event.currentTarget.dataset.strategy });
@@ -324,6 +371,19 @@ Page({
     const units = Number(event.currentTarget.dataset.units);
     this.updateCalculation({ checkpointUnits: this.data.checkpointUnits.filter(point => point !== units), checkpointErrorKey: '' });
   },
+  onDurationInput(event) {
+    this.setData({ targetDraft: event.detail.value, targetInputError: false });
+  },
+  onDurationCommit() {
+    const { targetDraft, targetText } = this.data;
+    if (targetDraft === targetText) return;
+    const seconds = parseDurationInput(targetDraft);
+    if (!seconds) {
+      this.setData({ targetDraft: targetText, targetInputError: true });
+      return;
+    }
+    this.updateCalculation({ targetValue: timeFromSeconds(seconds) });
+  },
   onTimeColumnChange(event) {
     const kind = event.currentTarget.dataset.kind;
     const value = this.data[`${kind}PickerValue`].slice();
@@ -363,6 +423,10 @@ Page({
       split: splitSelection || splitMode
     };
     if (startValue) parameters.startSeconds = secondsFromTime(startValue);
+    const { strategy, deltaSeconds, paceTolerance } = calculationInput(this.data);
+    if (strategy !== 'even') parameters.s = strategy[0];
+    if (deltaSeconds > 0 && deltaSeconds <= MAX_SPLIT_DELTA) parameters.d = deltaSeconds;
+    if (paceTolerance) parameters.t = paceTolerance;
     if (result.customSplits) {
       const { units: finish } = parseDistance(result.distanceKm);
       parameters.points = normalizeCheckpointUnits(checkpointUnits, finish).map(units => units.toString(36)).join('.');
@@ -406,7 +470,9 @@ Page({
   onLoadFavorite(event) {
     const updatedAt = Number(event.currentTarget.dataset.updatedAt);
     const favorite = this.data.favorites.find(item => item.updatedAt === updatedAt);
-    if (favorite) this.updateCalculation(restorePlanPatch(favorite.state));
+    if (!favorite) return;
+    this.updateCalculation({ ...restorePlanPatch(favorite.state), favoritesOpen: false });
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
   onDeleteFavorite(event) {
     const { m } = this.data;
@@ -427,29 +493,31 @@ Page({
     if (this._planStorage.saveFavorites(favorites)) this.setData({ favorites });
     else wx.showToast({ title: this.data.m.favoriteError, icon: 'none' });
   },
-  async onExportImage() {
-    if (this._exporting) return;
+  onExportImage() {
+    if (this._exporting || this.data.exportOpen) return;
     if (this._pendingDistance !== undefined) this.updateCalculation();
+    if (!this._result?.ok) return;
+    this._exportAd ??= createExportAd(wx, exportAdUnitId);
+    this.setData({ exportOpen: true, exportKind: 'card', exportNeedsAd: Boolean(this._exportAd) });
+  },
+  onSelectExportKind(event) {
+    this.setData({ exportKind: event.currentTarget.dataset.kind });
+  },
+  onCloseExport() {
+    if (this.data.exportOpen) this.setData({ exportOpen: false });
+  },
+  async onGenerateImage() {
     const result = this._result;
-    if (!result?.ok) return;
-    const { startText, m, locale } = this.data;
+    if (this._exporting || !this.data.exportOpen || !result?.ok) return;
+    const { startText, m, locale, exportKind: kind } = this.data;
     const t = createTranslator(locale);
     const input = calculationInput(this.data);
     const entrancePath = sharePath(this.sharePlan().query);
     this._exporting = true;
+    this.onCloseExport();
     let failureMessage = m.exportError;
     try {
-      const { tapIndex: format } = await wx.showActionSheet({ itemList: [m.paceCard, m.paceBand] });
-      if (!this._result) return;
-      this._exportAd ??= createExportAd(wx, exportAdUnitId);
       if (this._exportAd) {
-        const { confirm } = await wx.showModal({
-          title: m.exportImage,
-          content: m.exportAdPrompt,
-          confirmText: m.watchExportAd,
-          cancelText: m.back
-        });
-        if (!confirm || !this._result) return;
         const canExport = await this._exportAd.play();
         if (!this._result) return;
         if (!canExport) {
@@ -457,13 +525,13 @@ Page({
           return;
         }
       }
-      const kind = format === 0 ? 'card' : 'band';
       // The visible key splits may omit 2 km points. Use the same plan to get full kilometer rows.
       const imageResult = kind === 'band' && !result.customSplits
         ? calculate({ ...input, checkpointUnits: undefined }, t)
         : result;
       const image = createPaceImage(imageResult, { kind, startText, t });
       const filePath = await this.exportPaceImage(image);
+      if (!this._result) return;
       const { tapIndex: action } = await wx.showActionSheet({
         ...(kind === 'band' && { alertText: m.printBand }),
         itemList: [m.saveToAlbum, m.shareImage]
@@ -567,7 +635,13 @@ Page({
     const splitLimited = requestedSplit === 'kilometers' && distanceKm > MAX_KILOMETER_ROWS;
     const splitMode = splitLimited ? 'key' : requestedSplit;
     const targetSeconds = secondsFromTime(state.targetValue);
+    const targetText = formatDuration(targetSeconds);
     const paceSeconds = secondsFromTime(state.paceValue);
+    const startText = state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '';
+    const strategyLabel = (state.strategyOptions || [])
+      .find(option => option.value === state.strategy)?.label || state.m.evenPace;
+    const startSummary = startText ? t('startAt', { time: startText }) : state.m.noStart;
+    const advancedSummary = state.mode === 'target' ? `${strategyLabel} · ${startSummary}` : startSummary;
     const result = calculate({ ...input, keySplits: splitMode === 'key' }, t);
     this._result = result;
     if (result.ok) this._planStorage.queueLastState(state);
@@ -577,14 +651,16 @@ Page({
     const finish = result.rows[result.rows.length - 1];
     const firstRows = result.rows.slice(0, SPLIT_BATCH_SIZE);
     this.setData(Object.assign({}, patch, {
-      ...(patch.targetValue && { targetPickerValue: state.targetValue.slice() }),
+      ...(patch.targetValue && { targetPickerValue: state.targetValue.slice(), targetDraft: targetText, targetInputError: false }),
       targetPresets: targetPresets[state.distanceIndex],
       selectedTargetSeconds: targetSeconds,
       selectedPaceSeconds: paceSeconds,
       distanceText: presetDistance > 10 ? t('kmValue', { km: presetDistance }) : '',
-      targetText: formatDuration(targetSeconds),
+      targetText,
       paceInputText: formatDuration(paceSeconds),
-      startText: state.startValue ? formatDuration(secondsFromTime(state.startValue)) : '',
+      startText,
+      advancedSummary,
+      splitCountText: t('splitCount', { count: result.rows.length }),
       deltaText: state.deltaValue.map(value => String(value).padStart(2, '0')).join(':'),
       strategyError: result.strategyError || '',
       error: result.error,

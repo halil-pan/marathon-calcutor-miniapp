@@ -1,3 +1,20 @@
+<template name="workoutStage">
+  <view id="stage-{{item.id}}" class="workout-stage">
+    <view class="stage-heading">
+      <text class="stage-title">{{item.title}}</text>
+      <text class="stage-duration">{{item.duration}}</text>
+    </view>
+    <view class="stage-intensity">
+      <text class="stage-type">{{item.type}}</text>
+      <block wx:if="{{item.pace}}">
+        <text class="stage-pace numeric">{{item.pace}}</text>
+        <text class="workout-meta">{{m.perKm}}</text>
+      </block>
+    </view>
+    <text wx:if="{{item.id === 'recovery'}}" class="workout-meta">{{m.workoutRecoveryHint}}</text>
+  </view>
+</template>
+
 <view class="workouts">
   <view class="workout-tabs">
     <button wx:for="{{types}}" wx:key="*this" id="workout-{{item}}" data-type="{{item}}"
@@ -22,20 +39,13 @@
       </view>
     </view>
 
-    <view wx:for="{{plans[selected].stages}}" wx:key="id" id="stage-{{item.id}}" class="workout-stage">
-      <view class="stage-heading">
-        <text class="stage-title">{{item.title}}</text>
-        <text class="stage-duration">{{item.duration}}</text>
+    <block wx:for="{{plans[selected].steps}}" wx:for-item="step" wx:key="id">
+      <view wx:if="{{step.cycle}}" id="workout-loop" class="workout-loop">
+        <text class="loop-title">{{step.title}}</text>
+        <template wx:for="{{step.cycle}}" wx:key="id" is="workoutStage" data="{{item, m}}" />
       </view>
-      <view class="stage-intensity">
-        <text class="stage-type">{{item.type}}</text>
-        <block wx:if="{{item.pace}}">
-          <text class="stage-pace numeric">{{item.pace}}</text>
-          <text class="workout-meta">{{m.perKm}}</text>
-        </block>
-      </view>
-      <text wx:if="{{item.id === 'recovery'}}" class="workout-meta">{{m.workoutRecoveryHint}}</text>
-    </view>
+      <template wx:else is="workoutStage" data="{{item: step, m}}" />
+    </block>
 
     <view class="workout-baseline">
       <text wx:if="{{vdot}}" id="workout-vdot" class="workout-meta">{{m.myBaseline}} · VDOT <text class="numeric">{{vdot}}</text></text>

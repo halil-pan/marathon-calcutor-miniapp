@@ -1,5 +1,4 @@
 const fontFaces = require('./assets/hampe/font-faces');
-const { createLanguageSettings } = require('./i18n/index');
 
 // Decode the compact font assets before passing WOFF data URLs to WeChat.
 const fontAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~';
@@ -20,7 +19,6 @@ function fontData(data) {
 
 App({
   onLaunch() {
-    this.languageSettings = createLanguageSettings(wx);
     if (typeof wx.arrayBufferToBase64 !== 'function') return;
     for (const [family, weight, data] of fontFaces) {
       wx.loadFontFace({

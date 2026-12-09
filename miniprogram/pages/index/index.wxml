@@ -1,4 +1,7 @@
-<view class="wrapper locale-{{locale}} {{showStickyResult ? 'with-sticky-result' : ''}}">
+<view class="wrapper locale-{{locale}}" style="--navigation-height: {{navigation.height}}px">
+  <view class="home-nav" style="padding-top: {{navigation.top}}px; padding-right: {{navigation.right}}px">
+    <text id="home-title" class="home-title" style="line-height: {{navigation.bar}}px">{{m.appTitle}}</text>
+  </view>
   <view wx:if="{{finishDuration && showStickyResult}}" id="sticky-result" class="sticky-result">
     <view class="sticky-result-content">
       <view class="sticky-metric">
@@ -9,15 +12,15 @@
         <text class="sticky-label">{{finishArrival ? m.estimatedFinish : mode === 'target' ? m.finishTime : m.averagePacePerKm}}</text>
         <text id="sticky-secondary" class="sticky-value numeric">{{finishArrival || (mode === 'target' ? finishDuration : paceText)}}</text>
       </view>
-      <button id="sticky-copy-plan" class="choice sticky-action sticky-copy" hover-class="control-hover" aria-label="{{m.copyPlan}}" bindtap="onCopyPlan">{{m.copy}}</button>
+      <button id="sticky-copy-plan" class="choice sticky-action" hover-class="control-hover" aria-label="{{m.copyPlan}}" bindtap="onCopyPlan">
+        <view class="copy-icon" aria-hidden="true"></view>
+      </button>
       <button id="back-to-top" class="choice sticky-action" hover-class="control-hover" aria-label="{{m.backToTop}}" bindtap="onBackToTop">
         <image class="action-icon action-icon-light" src="/assets/kubai-line/arrow-up-light.svg" aria-hidden="true" />
         <image class="action-icon action-icon-dark" src="/assets/kubai-line/arrow-up-dark.svg" aria-hidden="true" />
-        <text class="sticky-top-label">{{m.top}}</text>
       </button>
     </view>
   </view>
-  <view class="language-row"><button id="language" class="text-button language-button" hover-class="control-hover" bindtap="onLanguageChange">{{m.language}} · {{languageName}}</button></view>
   <view wx:if="{{finishDuration}}" id="result-card" class="result">
     <view class="result-light" aria-hidden="true"></view>
     <view class="result-lanes" aria-hidden="true"></view>
@@ -61,6 +64,7 @@
         </button>
         <button id="share-plan" class="choice result-action" hover-class="control-hover" open-type="share">{{m.sharePlan}}</button>
         <button id="export-image" class="choice result-action" hover-class="control-hover" bindtap="onExportImage">{{m.exportImage}}</button>
+        <button id="open-favorites" class="choice result-action result-action-saved" hover-class="control-hover" aria-label="{{m.savedPlans}}" bindtap="onOpenFavorites">{{favorites.length ? m.saved + ' · ' + favorites.length : m.saved}}</button>
         <button wx:if="{{needsAlbumPermission}}" id="album-settings" class="choice result-action" hover-class="control-hover" bindtap="onOpenAlbumSetting">{{m.enableAlbum}}</button>
       </view>
     </view>
@@ -88,13 +92,14 @@
   </view>
 
   <view wx:if="{{mode === 'target'}}" class="field">
-    <view class="field-heading"><text class="label">{{m.targetTime}}</text><text class="meta">{{m.hms}}</text></view>
-    <picker id="target-picker" mode="multiSelector" range="{{timeRanges}}" value="{{targetPickerValue}}" data-kind="target" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
-      <view class="picker-value">
-        <text class="picker-number numeric">{{targetText}}</text>
-        <view class="picker-action"><text class="meta">{{m.adjust}}</text><view class="chevron" aria-hidden="true"></view></view>
-      </view>
-    </picker>
+    <view class="field-heading"><text class="label">{{m.targetTime}}</text></view>
+    <view class="duration-entry">
+      <input id="target-duration-input" class="duration-input numeric" value="{{targetDraft}}" placeholder="03:49:34" placeholder-class="duration-placeholder" aria-label="{{m.targetTime}}" maxlength="8" confirm-type="done" bindinput="onDurationInput" bindconfirm="onDurationCommit" bindblur="onDurationCommit" />
+      <picker id="target-picker" mode="multiSelector" range="{{timeRanges}}" value="{{targetPickerValue}}" data-kind="target" aria-label="{{m.timePicker}}" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+        <view class="duration-picker"><view class="chevron" aria-hidden="true"></view></view>
+      </picker>
+    </view>
+    <text wx:if="{{targetInputError}}" id="target-duration-error" class="duration-error" aria-role="alert">{{m.durationInputError}}</text>
     <view wx:if="{{targetPresets.length}}" class="options target-presets">
       <button wx:for="{{targetPresets}}" wx:key="seconds" id="target-preset-{{item.seconds}}" class="choice numeric {{selectedTargetSeconds === item.seconds ? 'selected' : ''}}" hover-class="control-hover" data-kind="target" data-seconds="{{item.seconds}}" bindtap="onTimePreset">{{item.label}}</button>
     </view>
@@ -112,85 +117,9 @@
     </view>
   </view>
 
-  <view class="running-tools">
-    <button id="open-forecast" class="text-button" hover-class="control-hover" bindtap="onOpenForecast">{{m.openForecast}}</button>
-    <button id="open-training" class="text-button" hover-class="control-hover" bindtap="onOpenTraining">{{m.trainingTitle}}</button>
-  </view>
-
-  <view wx:if="{{mode === 'target'}}" class="field">
-    <view class="field-heading">
-      <text class="label">{{m.strategy}}</text>
-      <text wx:if="{{strategy !== 'even'}}" class="meta">{{strategy === 'negative' ? m.secondHalfFaster : m.secondHalfSlower}}</text>
-    </view>
-    <view class="options strategy-options">
-      <button wx:for="{{strategyOptions}}" wx:key="value" id="strategy-{{item.value}}" class="choice {{strategy === item.value ? 'selected' : ''}}" hover-class="control-hover" data-strategy="{{item.value}}" bindtap="onStrategyChange">{{item.label}}</button>
-    </view>
-    <block wx:if="{{strategy !== 'even'}}">
-      <view class="field-heading delta-heading"><text class="label">{{m.halfTimeGap}}</text><text class="meta">{{m.ms}}</text></view>
-      <picker id="delta-picker" mode="multiSelector" range="{{deltaRanges}}" value="{{deltaPickerValue}}" data-kind="delta" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
-        <view class="picker-value">
-          <text class="picker-number numeric">{{deltaText}}</text>
-          <view class="picker-action"><text class="meta">{{m.adjust}}</text><view class="chevron" aria-hidden="true"></view></view>
-        </view>
-      </picker>
-      <view wx:if="{{strategyError}}" class="strategy-error" aria-role="alert">{{strategyError}}</view>
-    </block>
-  </view>
-
-  <view class="start-row">
-    <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
-      <view class="text-button">
-        <block wx:if="{{startText}}"><text>{{m.startTime}}</text><text class="start-time numeric">{{startText}}</text></block>
-        <text wx:else>{{m.addStart}}</text>
-      </view>
-    </picker>
-    <button wx:if="{{startText}}" id="clear-start" class="text-button secondary-button clear-start" hover-class="control-hover" bindtap="onClearStart">
-      <image class="action-icon action-icon-light" src="/assets/kubai-line/eraser-light.svg" aria-hidden="true" />
-      <image class="action-icon action-icon-dark" src="/assets/kubai-line/eraser-dark.svg" aria-hidden="true" />
-      <text>{{m.clearStart}}</text>
-    </button>
-  </view>
-
-  <view class="favorites">
-    <view class="favorites-heading">
-      <text class="section-title">{{m.savedPlans}}</text>
-      <button id="save-favorite" class="choice" disabled="{{!finishDuration}}" hover-class="control-hover" bindtap="onSaveFavorite">
-        <image class="action-icon action-icon-light" src="/assets/kubai-line/bookmark-plus-light.svg" aria-hidden="true" />
-        <image class="action-icon action-icon-dark" src="/assets/kubai-line/bookmark-plus-dark.svg" aria-hidden="true" />
-        <text>{{m.saveCurrent}}</text>
-      </button>
-    </view>
-    <view wx:for="{{favorites}}" wx:key="updatedAt" class="favorite-row">
-      <button class="text-button favorite-name" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onLoadFavorite">{{item.name}}</button>
-      <button class="text-button secondary-button favorite-delete" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onDeleteFavorite" aria-label="{{m.remove}} {{item.name}}">{{m.remove}}</button>
-    </view>
-  </view>
+  <button id="open-forecast" class="text-button forecast-entry" hover-class="control-hover" bindtap="onOpenForecast">{{m.openForecast}}</button>
 
   <block wx:if="{{finishDuration}}">
-    <view class="split-heading">
-      <text class="section-title">{{m.splits}}</text>
-      <view class="options split-options">
-        <button id="split-key" class="choice {{splitMode === 'key' ? 'selected' : ''}}" hover-class="control-hover" data-split="key" bindtap="onSplitChange">{{m.keySplits}}</button>
-        <button id="split-kilometers" class="choice {{splitMode === 'kilometers' ? 'selected' : ''}}" hover-class="control-hover" data-split="kilometers" bindtap="onSplitChange">{{m.everyKm}}</button>
-        <button id="split-custom" class="choice {{splitMode === 'custom' ? 'selected' : ''}}" hover-class="control-hover" data-split="custom" bindtap="onSplitChange">{{m.custom}}</button>
-      </view>
-    </view>
-    <view wx:if="{{splitLimitText}}" id="split-limit" class="split-limit meta" aria-role="status">{{splitLimitText}}</view>
-    <view wx:if="{{splitMode === 'custom'}}" class="checkpoint-editor">
-      <view class="checkpoint-input-row">
-        <input id="checkpoint-input" class="input" type="digit" value="{{checkpointDraft}}" placeholder="{{m.checkpointInput}}" placeholder-class="input-placeholder" aria-label="{{m.checkpointAria}}" confirm-type="done" bindinput="onCheckpointInput" bindconfirm="onAddCheckpoint" />
-        <button id="add-checkpoint" class="choice" hover-class="control-hover" bindtap="onAddCheckpoint">{{m.add}}</button>
-      </view>
-      <view wx:if="{{checkpointError}}" id="checkpoint-error" class="strategy-error" aria-role="alert">{{checkpointError}}</view>
-      <view wx:if="{{checkpoints.length}}" class="checkpoint-list">
-        <button wx:for="{{checkpoints}}" wx:key="units" class="choice checkpoint-chip {{item.active ? '' : 'checkpoint-inactive'}}" hover-class="control-hover" data-units="{{item.units}}" aria-label="{{m.remove}} {{item.km}} {{m.checkpointUnit}}" bindtap="onRemoveCheckpoint">
-          <text class="numeric">{{item.km}} km</text>
-          <text wx:if="{{!item.active}}" class="meta">{{m.outsideCourse}}</text>
-          <text aria-hidden="true">×</text>
-        </button>
-      </view>
-      <view wx:if="{{keySplits}}" id="checkpoint-fallback" class="checkpoint-fallback meta" aria-role="status">{{m.checkpointFallback}}</view>
-    </view>
     <view class="route">
       <text class="meta route-caption">{{startText ? m.estimatedArrival : m.elapsed}}</text>
       <view class="route-axis">
@@ -214,8 +143,89 @@
         </view>
       </view>
     </view>
-    <view class="split-table">
-      <view class="list-header {{startText ? 'has-arrival' : ''}}"><text>{{m.distanceKm}}</text><text class="segment-pace">{{m.segmentPace}}</text><text class="elapsed">{{m.elapsed}}</text><text wx:if="{{startText}}" class="finish">{{m.arrival}}</text></view>
+    <button id="open-splits" class="choice split-entry" hover-class="control-hover" bindtap="onOpenSplits">
+      <text>{{m.viewSplits}}</text>
+      <view class="split-entry-action">
+        <text class="meta">{{splitCountText}}</text>
+        <view class="chevron" aria-hidden="true"></view>
+      </view>
+    </button>
+  </block>
+
+  <view class="advanced {{advancedOpen ? 'advanced-open' : ''}}">
+    <button id="advanced-toggle" class="advanced-head" hover-class="control-hover" bindtap="onToggleAdvanced">
+      <text class="advanced-title">{{m.advanced}}</text>
+      <text class="advanced-summary">{{advancedSummary}}</text>
+      <view class="chevron advanced-chevron" aria-hidden="true"></view>
+    </button>
+    <view wx:if="{{advancedOpen}}" id="advanced-body" class="advanced-body">
+      <view wx:if="{{mode === 'target'}}" class="field advanced-field">
+        <view class="field-heading">
+          <text class="label advanced-label">{{m.strategy}}</text>
+          <text wx:if="{{strategy !== 'even'}}" class="meta">{{strategy === 'negative' ? m.secondHalfFaster : m.secondHalfSlower}}</text>
+        </view>
+        <view class="options strategy-options">
+          <button wx:for="{{strategyOptions}}" wx:key="value" id="strategy-{{item.value}}" class="choice {{strategy === item.value ? 'selected' : ''}}" hover-class="control-hover" data-strategy="{{item.value}}" bindtap="onStrategyChange">{{item.label}}</button>
+        </view>
+        <block wx:if="{{strategy !== 'even'}}">
+          <view class="field-heading delta-heading"><text class="label advanced-label">{{m.halfTimeGap}}</text><text class="meta">{{m.ms}}</text></view>
+          <picker id="delta-picker" mode="multiSelector" range="{{deltaRanges}}" value="{{deltaPickerValue}}" data-kind="delta" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+            <view class="picker-value">
+              <text class="picker-number numeric">{{deltaText}}</text>
+              <view class="picker-action"><text class="meta">{{m.adjust}}</text><view class="chevron" aria-hidden="true"></view></view>
+            </view>
+          </picker>
+          <view wx:if="{{strategyError}}" class="strategy-error" aria-role="alert">{{strategyError}}</view>
+        </block>
+      </view>
+      <view class="start-row">
+        <picker id="start-picker" mode="multiSelector" range="{{timeRanges}}" value="{{startPickerValue}}" data-kind="start" bindcolumnchange="onTimeColumnChange" bindchange="onTimeChange" bindcancel="onTimeCancel">
+          <view class="text-button">
+            <block wx:if="{{startText}}"><text>{{m.startTime}}</text><text class="start-time numeric">{{startText}}</text></block>
+            <text wx:else>{{m.addStart}}</text>
+          </view>
+        </picker>
+        <button wx:if="{{startText}}" id="clear-start" class="text-button secondary-button clear-start" hover-class="control-hover" bindtap="onClearStart">
+          <image class="action-icon action-icon-light" src="/assets/kubai-line/eraser-light.svg" aria-hidden="true" />
+          <image class="action-icon action-icon-dark" src="/assets/kubai-line/eraser-dark.svg" aria-hidden="true" />
+          <text>{{m.clearStart}}</text>
+        </button>
+      </view>
+    </view>
+  </view>
+
+  <button id="open-training" class="text-button training-entry" hover-class="control-hover" bindtap="onOpenTraining">{{m.trainingTitle}}<view class="chevron" aria-hidden="true"></view></button>
+</view>
+
+<page-container show="{{exportOpen || splitOpen || favoritesOpen}}" position="bottom" round duration="220" custom-style="background: transparent;" bindclickoverlay="onCloseSheet" bindbeforeleave="onCloseSheet" bindafterleave="onCloseSheet">
+  <view wx:if="{{splitOpen}}" id="splits-sheet" class="split-panel">
+    <view class="split-panel-head">
+      <text class="section-title">{{m.splits}}</text>
+      <button id="close-splits" class="text-button split-close" hover-class="control-hover" bindtap="onCloseSheet">{{m.close}}</button>
+    </view>
+    <view class="options split-options split-panel-options">
+      <button id="split-key" class="choice {{splitMode === 'key' ? 'selected' : ''}}" hover-class="control-hover" data-split="key" bindtap="onSplitChange">{{m.keySplits}}</button>
+      <button id="split-kilometers" class="choice {{splitMode === 'kilometers' ? 'selected' : ''}}" hover-class="control-hover" data-split="kilometers" bindtap="onSplitChange">{{m.everyKm}}</button>
+      <button id="split-custom" class="choice {{splitMode === 'custom' ? 'selected' : ''}}" hover-class="control-hover" data-split="custom" bindtap="onSplitChange">{{m.custom}}</button>
+    </view>
+    <view wx:if="{{splitLimitText}}" id="split-limit" class="split-limit meta" aria-role="status">{{splitLimitText}}</view>
+    <view wx:if="{{splitMode === 'custom'}}" class="checkpoint-editor">
+      <view class="checkpoint-input-row">
+        <input id="checkpoint-input" class="input" type="digit" value="{{checkpointDraft}}" placeholder="{{m.checkpointInput}}" placeholder-class="input-placeholder" aria-label="{{m.checkpointAria}}" confirm-type="done" bindinput="onCheckpointInput" bindconfirm="onAddCheckpoint" />
+        <button id="add-checkpoint" class="choice" hover-class="control-hover" bindtap="onAddCheckpoint">{{m.add}}</button>
+      </view>
+      <view wx:if="{{checkpointError}}" id="checkpoint-error" class="strategy-error" aria-role="alert">{{checkpointError}}</view>
+      <view wx:if="{{checkpoints.length}}" class="checkpoint-list">
+        <button wx:for="{{checkpoints}}" wx:key="units" class="choice checkpoint-chip {{item.active ? '' : 'checkpoint-inactive'}}" hover-class="control-hover" data-units="{{item.units}}" aria-label="{{m.remove}} {{item.km}} {{m.checkpointUnit}}" bindtap="onRemoveCheckpoint">
+          <text class="numeric">{{item.km}} km</text>
+          <text wx:if="{{!item.active}}" class="meta">{{m.outsideCourse}}</text>
+          <text aria-hidden="true">×</text>
+        </button>
+      </view>
+      <view wx:if="{{keySplits}}" id="checkpoint-fallback" class="checkpoint-fallback meta" aria-role="status">{{m.checkpointFallback}}</view>
+    </view>
+    <view class="list-header {{startText ? 'has-arrival' : ''}}"><text>{{m.distanceKm}}</text><text class="segment-pace">{{m.segmentPace}}</text><text class="elapsed">{{m.elapsed}}</text><text wx:if="{{startText}}" class="finish">{{m.arrival}}</text></view>
+    <scroll-view scroll-y class="split-panel-body" enhanced show-scrollbar="{{false}}">
       <view wx:for="{{rows}}" wx:key="km" class="list-row {{startText ? 'has-arrival' : ''}} {{item.km === finishDistance ? 'finish-row' : isFullMarathon && item.km === '21.0975' ? 'halfway-row' : ''}}">
         <view class="split-distance">
           <text class="km numeric">{{item.km}}</text>
@@ -230,8 +240,38 @@
         <text class="elapsed numeric">{{item.time}}</text>
         <text wx:if="{{startText}}" class="finish numeric">{{item.finishTime}}</text>
       </view>
+      <view class="split-note meta">{{m.roundingNote}}</view>
+    </scroll-view>
+  </view>
+
+  <view wx:elif="{{favoritesOpen}}" id="favorites-sheet" class="favorites-panel">
+    <view class="favorites-panel-head">
+      <text class="section-title">{{m.savedPlans}}</text>
+      <button id="close-favorites" class="text-button split-close" hover-class="control-hover" bindtap="onCloseSheet">{{m.close}}</button>
     </view>
-    <view class="split-note meta">{{m.roundingNote}}</view>
-  </block>
-</view>
+    <button id="save-favorite" class="choice favorites-save" disabled="{{!finishDuration}}" hover-class="control-hover" bindtap="onSaveFavorite">
+      <image class="action-icon action-icon-light" src="/assets/kubai-line/bookmark-plus-light.svg" aria-hidden="true" />
+      <image class="action-icon action-icon-dark" src="/assets/kubai-line/bookmark-plus-dark.svg" aria-hidden="true" />
+      <text>{{m.saveCurrent}}</text>
+    </button>
+    <scroll-view scroll-y class="favorites-list" enhanced show-scrollbar="{{false}}">
+      <view wx:for="{{favorites}}" wx:key="updatedAt" class="favorite-row">
+        <button class="text-button favorite-name" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onLoadFavorite">{{item.name}}</button>
+        <button class="text-button secondary-button favorite-delete" hover-class="control-hover" data-updated-at="{{item.updatedAt}}" bindtap="onDeleteFavorite" aria-label="{{m.remove}} {{item.name}}">{{m.remove}}</button>
+      </view>
+      <view wx:if="{{!favorites.length}}" class="meta favorites-empty">{{m.favoritesEmpty}}</view>
+    </scroll-view>
+  </view>
+
+  <view wx:else class="export-panel">
+    <text class="section-title">{{m.exportImage}}</text>
+    <text wx:if="{{exportNeedsAd}}" id="export-ad-note" class="meta export-note">{{m.exportAdPrompt}}</text>
+    <view class="options export-options">
+      <button id="export-card" class="choice {{exportKind === 'card' ? 'selected' : ''}}" aria-pressed="{{exportKind === 'card'}}" hover-class="control-hover" data-kind="card" bindtap="onSelectExportKind">{{m.paceCard}}</button>
+      <button id="export-band" class="choice {{exportKind === 'band' ? 'selected' : ''}}" aria-pressed="{{exportKind === 'band'}}" hover-class="control-hover" data-kind="band" bindtap="onSelectExportKind">{{m.paceBand}}</button>
+    </view>
+    <button id="generate-image" class="choice export-confirm" hover-class="control-hover" bindtap="onGenerateImage">{{exportNeedsAd ? m.watchExportAd : m.exportImage}}</button>
+    <button id="cancel-export" class="text-button export-cancel" hover-class="control-hover" bindtap="onCloseExport">{{m.cancel}}</button>
+  </view>
+</page-container>
 <canvas type="2d" id="pace-image-canvas" class="pace-image-canvas" aria-hidden="true" />
