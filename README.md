@@ -1,127 +1,52 @@
 # 马拉松配速计算器
 
-微信官方原生小程序，使用 WXML、WXSS、JavaScript、JSON 和微信内置控件。**仓库根目录就是唯一开发工程**；旧 Taro/Vue/Vite 和 NSGo 工程已移除。
+<!-- hl-brand:block:halio-badges -->
+<a href="https://github.com/halil-pan#gh-light-mode-only"><img alt="HL: open source" src="./assets/badges/light/signature.svg#gh-light-mode-only"></a>
+<a href="https://github.com/halil-pan#gh-dark-mode-only"><img alt="HL: open source" src="./assets/badges/dark/signature.svg#gh-dark-mode-only"></a>
+<a href="./LICENSE#gh-light-mode-only"><img alt="license: MIT" src="./assets/badges/light/license.svg#gh-light-mode-only"></a>
+<a href="./LICENSE#gh-dark-mode-only"><img alt="license: MIT" src="./assets/badges/dark/license.svg#gh-dark-mode-only"></a>
+<!-- /hl-brand:block:halio-badges -->
 
-## 打开与开发
+<img src="./assets/logo/icon-144.png" width="96" height="96" alt="马拉松配速计算器图标">
 
-在微信开发者工具中导入**本仓库根目录**（包含 `project.config.json` 的目录），直接点击“编译”。配置中的 `miniprogramRoot` 为 `miniprogram/`，AppID 沿用 `wx6c64a5c2999ff1c9`，基础库配置 `3.18.2`；实际运行版本以证据为准。
+输入目标用时或目标配速，得到全马、半马和任意距离的分段配速、每段到达时刻，以及可以打印带上跑道的配速手环。
 
-不需要安装业务依赖，也不需要运行构建或监听命令。直接修改 `miniprogram/` 下的原生文件。`project.private.config.json` 为工具个人设置，已忽略，不提交。
+## 功能
 
-```text
-project.config.json       微信开发者工具根工程配置
-miniprogram/              唯一交付源码目录
-  app.js / app.json / app.wxss
-  i18n/                  简体中文、英语词条与语言偏好
-  pages/index/            配速计算首页
-  pages/forecast/         VDOT 成绩估算页
-  pages/training/         基于本机基准成绩的训练配速页
-  pages/workouts/         单次训练示例
-  utils/pace.js           纯 JavaScript 计算模块
-  utils/forecast.js       纯 JavaScript 成绩估算模块
-  utils/storage.js        本机计划缓存、收藏与基准成绩
-  utils/pace-card.js      配速图片排版与绘制
-scripts/                  本地检查和模拟器脚本
-tests/                   Node 内置计算、缓存与出图测试
-automation/              可选的微信官方自动化 SDK（仅开发机使用）
-docs/                     计划、待验收清单、运行证据和历史文档
-```
+- **两种算法**：按目标用时算配速，或按配速反算完赛用时。支持 5 公里、10 公里、半马、全马与自定义距离（0.0001～1000 公里）。
+- **三种配速策略**：均匀、负分段、正分段，前后半程可以相差 10 秒到 30 分钟。
+- **分段表**：关键分段、每公里、自定义检查点（补给站、公里牌）。可设平均配速 ±3/±5/±10 秒的区间，并在表格里标出越界段。
+- **到达时刻**：填上起跑时刻后，每段给出预计到达时间，跨午夜标「次日」。
+- **成绩估算与训练配速**：输入近期比赛成绩，按 Daniels–Gilbert 公式换算等效成绩与 VDOT，再给出 E/M/T/I/R 训练配速和对应的轻松跑、阈值跑、间歇跑课表。
+- **带走计划**：收藏最多 10 份、自动记住上次输入、复制纯文本、转发后按原参数还原。
+- **图片导出**：配速卡片，或按 25 × 178 毫米可打印的配速手环。
 
-## 计算测试
+## 使用
 
-在仓库根目录执行：
+尚未发布。用微信开发者工具导入本仓库**根目录**，基础库选 3.18.2，编译即用，不需要安装依赖或运行构建。
 
-```sh
-node --test tests/
-python3 scripts/check-package.py --max-bytes 412000
-```
+界面跟随微信语言（中文环境简体中文，其他语言英文），也跟随微信日夜主题。
 
-测试只需 Node，不需要 npm 安装；计算模块是小程序与 Node 共用的 CommonJS 源码。Python 脚本统计 `miniprogram/` 源文件的字节和 SHA-256，**不是微信编译包体或服务端包体**；加上 `--max-bytes 412000` 会在源文件总量超出该值时以非零码退出。
+## 状态
 
-## 汇总验证的检查配置
+- 首页计算、成绩估算、训练配速、图片导出均已实现，issue #1–#17 已关闭。
+- 本地验收覆盖根工程编译、计算测试、模拟器交互、320/390 窄屏与日夜主题；真机未验收。
+- 上线版本与审核状态以微信公众平台「版本管理」为准。
 
-`scripts/hl-converge-checks.json` 是 hl-converge 汇总验证使用的检查清单。`unit-tests` 运行整个 `tests/` 目录，`source-inventory` 检查 412000 字节的源文件上限。清单还包含开发者工具编译、模拟器交互、窄屏布局和暗色可读性四项人工确认。
+## 开发
 
 ```sh
-node <hl-converge-integrate 目录>/scripts/hl-converge.mjs config set checks scripts/hl-converge-checks.json
-node <hl-converge-integrate 目录>/scripts/hl-converge.mjs config set default-target main
+node --test tests/                                    # 计算、缓存与出图测试
+python3 scripts/check-package.py --max-bytes 412000   # 源文件总量上限
 ```
 
-## 可选模拟器自动化
+工程结构、模拟器自动化和汇总验证配置见 [docs/development.md](docs/development.md)；输入范围、取整、分享参数与微信侧能力见 [docs/features.md](docs/features.md)。
 
-只在需要自动化时安装微信官方 `miniprogram-automator@0.13.0`。依赖放在 `automation/`，不会打包进小程序。
+## 边界
 
-```sh
-npm ci --prefix automation --ignore-scripts --no-audit --no-fund
-/Applications/wechatwebdevtools.app/Contents/MacOS/cli auto --project "$PWD" --auto-port 9422 --trust-project
-NODE_PATH="$PWD/automation/node_modules" node scripts/simulator-smoke.cjs
-```
+- 配速与训练强度来自公开公式（Daniels–Gilbert、Daniels' Running Formula 第 4 版），实际成绩还受天气、赛道、补给与当天状态影响。
+- 只处理配速与课表计算，不提供心率、伤病或医疗建议。
 
-截图和结果默认写到忽略目录 `.local/smoke/`；也可传入输出目录。`WECHAT_WS` 可指定其他本地自动化端口。脚本不注入 Page 数据、计算结果或 wx mock。SDK 输入及组件事件检查不替代手动键盘、真实选择器弹起或手机验收。
+## 许可
 
-## 功能与计算规则
-
-- 直接点选 5/10 公里、半马、全马或自定义距离。距离范围为 0.0001～1000 公里，最多 4 位小数。空值或末尾小数点等未完成输入会隐藏结果并显示提示。
-- 「按目标用时」固定目标用时并更新平均配速，常用距离可快捷选目标。目标用时和已有成绩用时都支持直接输入 `50:00` 或 `3:49:34`，也可用微信滚轮选择。「按配速」固定每公里配速并反算完赛用时，可快捷选 4:30、5:00、5:30、6:00、6:30 或 7:00。用时支持 00:00:01～23:59:59。
-- 「按目标用时」可选择均匀配速、负分段（后半程更快）或正分段（后半程更慢）。两半程各自匀速，用时差取整秒，最大为目标用时的 10% 或 30 分钟中的较小值。全马目标 4 小时、负分段 2 分钟时，前后半程分别用时 02:01:00 和 01:59:00。「按配速」使用均匀配速。
-- 从首页进入「用已有成绩估算」，输入近期比赛成绩。页面用 Daniels–Gilbert 公式计算 VDOT，以首页距离为默认目标，也可点选 5 公里、10 公里、半马或全马的等效成绩。10 公里 50:00 对应 VDOT 40.012、半马 01:50:52、全马 03:49:34。点击「用这个目标计算」会将选中的距离和用时带回首页生成分段。
-- 基准成绩支持 1.5～42.195 公里、00:03:30～03:30:00，排除计算分数超出 10～100 的距离与用时组合。自定义目标超出上述距离或时长区间时标注外推。等效用时超出首页的 1 秒～23:59:59 范围时无法回填。专项耐力、天气和赛道会影响实际成绩。
-- 在估算页点击「设为训练基准」，可在本机保存原始距离和完赛用时。再次打开估算页会载入已保存成绩，当前输入有改动时可更新基准，也可清除已保存成绩。试算和回填首页独立于基准保存。
-- 默认全马 42.195 公里，目标 04:00:00，07:00 起跑。首屏突出计算结果，显示平均配速 05:41 / 公里与预计完赛 11:00。跨午夜的到达时刻标记“次日”。
-- 首屏只放高频输入：结果卡、距离、模式、目标用时或配速。配速策略、前后半程用时差和起跑时刻收进「高级设置」，默认收起；标题栏显示当前取值（如「均匀配速 · 07:00:00 起跑」），展开后编辑。
-- 路由概览紧跟目标用时，显示起点与终点，全马另显示半程。设置起跑时刻后显示预计到达时刻，清除后显示累计用时。
-- 点「查看分段明细」从底部弹出全屏面板，面板内切换关键分段、逐公里或自定义。半马和全马默认列出关键分段。每行从原始输入独立计算并四舍五入到秒。
-- 在分段面板中选「自定义」，可逐个添加或删除补给站、公里牌等检查点。检查点最多 20 个，按公里数升序，精确到小数点后 4 位。终点自动加入。总距离缩短时，已有的超界点保留在编辑区供调整；没有有效检查点时显示关键分段。
-- 分段表显示本段配速，关键分段同时标注本段距离。本段配速按相邻分段点未取整的累计用时差计算。结果区可选平均配速 ±3、±5 或 ±10 秒的每公里区间，超出区间的分段会标记「越界」。选 ±0 关闭区间。
-- 滚过结果卡后，顶部结果条显示当前模式的主结果及预计完赛时刻。点击右侧图标可复制计划或返回页首。
-- 自定义距离停止输入 180 毫秒后刷新结果。逐公里超过 300 行时，页面提示并改为每 5 公里的关键分段，包含终点。运行 `node scripts/bench-splits.cjs` 可将本地计算基准写入 `.local/bench-splits.json`。
-- 本机自动记住最近一次有效计划。结果卡上的「收藏 · N」打开收藏面板，面板内可命名收藏当前计划，最多保存 10 份。点击收藏名称恢复该计划的配速策略、前后半程用时差、配速区间和检查点并回到页首，也可单独删除。收到带配速参数的入口时，优先显示其中的计划。
-- 点击结果区的「复制配速计划」，将距离、平均配速、完赛用时和分段复制成纯文本。选择正负分段时也会复制策略和前后半程用时，启用配速区间时会附上区间及本段配速。自定义计划复制有效检查点和终点，首行标注「自定义分段」。其他模式超过 10 公里时复制关键分段。已填起跑时刻时同时复制各分段的预计到达时刻。
-- 点击「分享计划」或右上角菜单，将计划转发给微信好友，也可以从菜单发到朋友圈。分享标题随结果更新，卡片带入同一距离、计算模式、用时或配速、起跑时刻、分段方式、配速策略、前后半程用时差和配速区间。
-- 自定义分段的分享链接使用 `split=custom`。`points` 参数将有效检查点换算成 0.0001 公里为单位的整数，转为小写 36 进制后用 `.` 连接。最多 20 个检查点，每个最多 5 字符，整个参数值最多 119 个 ASCII 字符。缺少点位或编码不合法时显示关键分段。
-- 点击「生成图片」，在同一个面板选择配速卡片或配速手环。需要视频广告时，面板会提前说明，并提供「看视频并生成」按钮。出图后可保存到相册或转发。选择「自定义检查点」时，两种图片都保留当前检查点和终点。其他模式下，超过 10 公里的配速卡片导出关键分段。
-- 配速手环是窄长表格，顶部显示完赛用时和平均配速，每行显示公里点和累计用时。10 公里内默认每公里一行，超过 10 公里至全马按每 2 公里一行，更长距离按每 5 公里一行。全马另标半程，超长路线会在一张图里排入多条带编号的手环。每条可按宽 25 毫米、长 178 毫米等比打印，适配约 17 厘米腕围，末端含 8 毫米粘贴留白。预计到达时刻可在配速卡片中查看。
-- 页面跟随微信日夜主题，随包加载 Hampe Sans 和 Hampe Mono 字体子集。更新页面文案后，可在装有 FontTools 和 Zopfli 的 Python 环境运行 `python3 scripts/build-hampe-fonts.py <Hachure 的 assets/fonts/hampe 目录>` 重新生成子集。字体授权位于 [miniprogram/assets/hampe](miniprogram/assets/hampe/)。
-
-## 训练配速
-
-从首页结果卡上方进入「训练配速」，有基准成绩时直接显示 E、T、I、M、R 配速。首次录入或修改比赛成绩后，点击「保存并查看配速」会返回训练页并显示新配速。基准成绩可在录入页清除。
-
-训练配速支持 VDOT 30～85，范围参考《Daniels’ Running Formula》第 4 版第 5 章。小程序用第 4 章的训练强度区间选择默认值，按 Daniels–Gilbert 氧耗公式反解强度对应的配速。E 采用 VDOT 的 63%～70%，T 采用 88%，I 采用 97.5%。M 使用等效全马配速，R 使用等效 1 英里配速，按短距离重复跑执行。共享计算模块 `utils/training-paces.js` 输出未取整的秒/公里，界面按整秒显示，E 按从快到慢排列。[书籍与章节](https://us.humankinetics.com/products/daniels-running-formula-4th-edition) · [V.O2 训练强度说明](https://news.vdoto2.com/2022/06/getting-to-know-your-pacing-needs/)
-
-低于 39 仍使用同一连续公式。V.O2 对低于 39 的配速有专门调整，公告举例 VDOT 35 的 E 配速约为每公里 6:35～7:14，本项目同分数为 6:47～7:22。[V.O2 低 VDOT 公告](https://news.vdoto2.com/2019/08/updated-vdot-paces-39-for-greater-accuracy/)
-
-| 10 公里 50:00 | E | M | T | I | R |
-| --- | --- | --- | --- | --- | --- |
-| 小程序，VDOT 40.012 | 6:07–6:38 | 5:26 | 5:05 | 4:41 | 4:25 |
-| [Issue #15 记录的 V.O2 对照](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/15) | 6:07–6:43 | 5:27 | 5:06 | 4:42 | 4:27 |
-
-轻松跑、阈值跑和间歇跑的配速行可直达对应课表，分别为 30 分钟轻松跑、40 分钟持续阈值跑和 38 分钟间歇跑。间歇跑有 4 组 3 分钟 I 跑，在组间慢跑 2 分钟，共恢复 3 次，最后一组后接放松。未录入成绩时也可先浏览课表，保存基准成绩后会返回原课表并显示个人配速。各段的 E、T、I 配速与训练配速页一致，组间慢跑可按体感放慢。[V.O2 轻松跑](https://news.vdoto2.com/2025/06/how-to-approach-easy-runs/) · [阈值跑](https://news.vdoto2.com/2025/06/get-the-most-out-of-your-threshold-training/) · [间歇跑](https://news.vdoto2.com/2025/07/how-to-effectively-improve-your-vo2max/)
-
-## 界面语言
-
-小程序跟随微信客户端的语言设置。中文环境显示简体中文，其余语言环境显示英语。首页、成绩估算、训练配速、单次训练示例、校验提示、复制文本、分享标题、配速卡片和配速手环使用当前语言。分享链接携带计划参数，打开后按接收方的语言显示。自定义距离和检查点接受小数点或小数逗号，距离单位为公里。
-
-页面词条集中在 `miniprogram/i18n/`。配速计算的中文默认词条在 `miniprogram/utils/pace.js` 中，微信 AI 独立分包也复用该文件。添加词条时，两个语言版本的参数名须一致。
-
-## 微信 AI 开发模式
-
-`skills/pace-plan` 向微信 AI 提供 `calculatePacePlan`。对话可返回平均配速、完赛用时、累计分段及到达时刻。点对话里的小程序卡片会打开计算器，带入原参数并显示完整分段。
-
-在微信开发者工具 Nightly 的「小程序 AI 编译」中，可先单独调用原子接口，再用「全马 3 小时 30 分，7:30 起跑」测试对话和页面接力。预期平均配速为 04:59 / 公里，半程到达为 09:15:00，完赛时刻为 11:00:00。正式开通需通过微信评测、版本审核并发布。详见 [调试指南](https://developers.weixin.qq.com/miniprogram/dev/ai/debugging.html) 和 [上线须知](https://developers.weixin.qq.com/miniprogram/dev/ai/launch-and-exit/launch-guidelines.html)。
-
-独立分包需自带计算代码。修改 `miniprogram/utils/pace.js` 后，运行 `cp miniprogram/utils/pace.js miniprogram/skills/pace-plan/pace.js` 同步副本。Node 测试会检查两份内容是否一致。`project.config.json` 在调试和上传时保留由 AI 运行时加载的分包文件。
-
-## 搜一搜收录
-
-`miniprogram/sitemap.json` 允许 `pages/index/index` 被索引，其余页面（含 `pages/forecast/forecast`）仍为 disallow；规则首次匹配优先，因此 allow 规则写在 `*` 的 disallow 之前。sitemap 只能按页面粒度声明，带 `pacePlan` 参数的深链不单独收录；首页参数只有距离、用时、配速与起跑时刻，不含用户标识，可以安全索引。
-
-代码只能提供可索引声明，真正被搜一搜收录还需要发布上线，并在微信公众平台的「设置 → 基本设置 / 搜索关键词」里配置名称、简介与关键词。如需关闭收录，把 allow 规则删除或改成 `"action": "disallow"` 即可，其余配置不用动。
-
-## 进度与历史
-
-本次本地迁移验收已完成，涵盖根工程编译、计算测试、模拟器交互、窄屏布局和本地代码依赖分析。真机不在本次验收范围。详见 [issue #1](https://github.com/halil-pan/marathon-calcutor-miniapp/issues/1)、[验收清单](docs/acceptance.md) 和 [运行证据](docs/evidence/README.md)。
-
-原有未跟踪根 README 已完整保存在 [旧运行说明](docs/archive/taro-README-2026-12-04.md)，不作为当前运行方式。旧 Taro 基线 `087de15`、NSGo 原型 `bedd204`、原生子工程 `7c8607d` 可从 Git 历史追溯；当前工作树不保留旧工程或构建依赖。
-
-线上版本和审核状态以微信公众平台的「版本管理」为准。
+[MIT](LICENSE)。随包引入的第三方素材沿用各自许可：`miniprogram/assets/hampe`（SIL OFL）、`miniprogram/assets/kubai-line`（MIT）。
